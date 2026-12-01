@@ -113,13 +113,6 @@ void                       ephy_web_view_set_typed_address        (EphyWebView  
 gboolean                   ephy_web_view_get_is_blank             (EphyWebView               *view);
 gboolean                   ephy_web_view_is_newtab                (EphyWebView               *view);
 gboolean                   ephy_web_view_is_overview              (EphyWebView               *view);
-void                       ephy_web_view_has_modified_forms       (EphyWebView               *view,
-                                                                   GCancellable              *cancellable,
-                                                                   GAsyncReadyCallback        callback,
-                                                                   gpointer                   user_data);
-gboolean                  ephy_web_view_has_modified_forms_finish (EphyWebView               *view,
-                                                                   GAsyncResult              *result,
-                                                                   GError                   **error);
 void                       ephy_web_view_get_security_level       (EphyWebView               *view,
                                                                    EphySecurityLevel         *level,
                                                                    const char               **address,

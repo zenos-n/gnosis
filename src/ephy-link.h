@@ -39,7 +39,6 @@ typedef enum
   EPHY_LINK_HOME_PAGE              = 1 << 4,
   EPHY_LINK_TYPED                  = 1 << 5,
   EPHY_LINK_BOOKMARK               = 1 << 6,
-  EPHY_LINK_DONT_PROMPT            = 1 << 7
 } EphyLinkFlags;
 
 struct _EphyLinkInterface

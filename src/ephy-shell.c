@@ -1583,15 +1583,6 @@ ephy_shell_close_all_windows (EphyShell *shell)
 
     windows = windows->next;
 
-    /* Check if the window already has modified forms. This prevents
-     * showing the modified forms dialog multiple times, which could happen
-     * if the user attempts to quit multiple times.
-     */
-    if (ephy_window_get_has_modified_forms (window)) {
-      retval = FALSE;
-      continue;
-    }
-
     if (!ephy_window_can_close (window))
       retval = FALSE;
     else

@@ -60,6 +60,7 @@
 			<summary>Force new windows to be opened in tabs</summary>
 			<description>Force new window requests to be opened in tabs instead of using a new window.</description>
 		</key>
+                <!-- Retired: Chromium beforeunload owns leave protection. Keep stored settings readable. -->
 		<key type="b" name="warn-on-close-unsubmitted-data">
 			<default>true</default>
 		</key>

@@ -384,3 +384,16 @@ within 400 ms and keep the main loop responsive despite the accessibility error.
 Use `--expect-abort` against the previous release as the negative control;
 `--fatal-criticals --expect-abort` verifies explicit GLib diagnostics still abort.
 Developer builds retain their fatal-critical policy. Accessibility is not disabled.
+
+`native-form-confirmation-gtk-test.py` uses a private bus/Xvfb and HOME/XDG/profile.
+Compile `native-form-confirmation-gtk-probe.cpp` with `-Iengine/brave`, GTK4,
+libadwaita and json-glib cflags, `-shared -fPIC -nodefaultlibs -fno-rtti -fno-exceptions -Wl,-z,lazy`; no GTK
+DT_NEEDED libraries are needed. Run with `--browser "$GNOSIS" --probe "$PROBE"
+--xvfb "$XVFB"`. It checks that populated/hidden fields do not produce browser
+form heuristics on reload, same-tab navigation, tab close or window close, even
+with the retired preference enabled. Real Chromium beforeunload dialogs must
+still preserve the document on Keep Open and navigate on Leave. Removing the
+site handler (saved state) permits reload. Warm feedback and GTK heartbeat stay
+below 400 ms. Also run the existing native close/quit probes for transactional
+multi-tab/multi-window cancellation. Sites without a beforeunload handler now
+behave like ordinary Chromium: Gnosis does not guess whether their data is saved.
