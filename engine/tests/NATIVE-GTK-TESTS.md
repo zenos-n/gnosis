@@ -374,3 +374,13 @@ The static HDR image must negotiate its new description without any later DOM
 change, and both the image and video must preserve the surrounding five SDR
 gray bands. The old all-PQ mapping fails the SDR-surface requirement; a mapping
 change without committing asynchronous descriptions fails the static image.
+
+
+`native-startup-a11y-gtk-test.py` uses a refused private AT-SPI socket, a private
+D-Bus/display and temporary HOME/XDG directories. Compile
+`native-startup-a11y-gtk-probe.cpp` as a shared library with GTK4 flags, then pass
+`--browser`, `--probe` and `--log`. Production builds must paint a usable window
+within 400 ms and keep the main loop responsive despite the accessibility error.
+Use `--expect-abort` against the previous release as the negative control;
+`--fatal-criticals --expect-abort` verifies explicit GLib diagnostics still abort.
+Developer builds retain their fatal-critical policy. Accessibility is not disabled.

@@ -229,7 +229,10 @@ main (int   argc,
    */
   LIBXML_TEST_VERSION;
 
+  /* Recoverable desktop-service failures must not abort release builds. */
+#if DEVELOPER_MODE
   ephy_debug_set_fatal_criticals ();
+#endif
 
   /* If we're given -remote arguments, translate them */
   if (argc >= 2 && strcmp (argv[1], "-remote") == 0) {
