@@ -126,6 +126,16 @@ get_domain_regex (void)
   return g_once (&once_init, create_domain_regex, NULL);
 }
 
+/* Brave may report a committed brave:// page with its chrome:// URL.
+ * Neither form needs a desktop URI handler or a public domain. */
+gboolean
+ephy_embed_utils_address_has_browser_scheme (const char *address)
+{
+  return address &&
+         (g_ascii_strncasecmp (address, "brave://", strlen ("brave://")) == 0 ||
+          g_ascii_strncasecmp (address, "chrome://", strlen ("chrome://")) == 0);
+}
+
 gboolean
 ephy_embed_utils_address_has_web_scheme (const char *address)
 {
@@ -134,6 +144,9 @@ ephy_embed_utils_address_has_web_scheme (const char *address)
 
   if (!address)
     return FALSE;
+
+  if (ephy_embed_utils_address_has_browser_scheme (address))
+    return TRUE;
 
   colonpos = (int)((strstr (address, ":")) - address);
 
@@ -239,6 +252,9 @@ ephy_embed_utils_address_is_valid (const char *address)
 
   if (!address)
     return FALSE;
+
+  if (ephy_embed_utils_address_has_browser_scheme (address))
+    return TRUE;
 
   scheme = g_uri_parse_scheme (address);
 

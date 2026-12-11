@@ -38,6 +38,7 @@ G_BEGIN_DECLS
 #define EPHY_WEBKIT_BACK_FORWARD_LIMIT 100
 
 char*    ephy_embed_utils_link_message_parse                    (const char *message);
+gboolean ephy_embed_utils_address_has_browser_scheme            (const char *address);
 gboolean ephy_embed_utils_address_has_web_scheme                (const char *address);
 gboolean ephy_embed_utils_address_is_existing_absolute_filename (const char *address);
 gboolean ephy_embed_utils_address_is_valid                      (const char *address);
