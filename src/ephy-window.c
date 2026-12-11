@@ -2918,7 +2918,7 @@ finish_tab_close (TabHasModifiedFormsData *data,
     EphyWindow *window = data->window;
     AdwTabView *tabs = ephy_tab_view_get_tab_view (window->tab_view);
     EphyEngineView *view = EPHY_ENGINE_VIEW (ephy_embed_get_web_view (data->embed));
-    approve = approve && ephy_engine_web_view_close_is_approved (view);
+    approve = approve && ephy_engine_web_view_commit_close (view);
     if (approve) {
       window->checking_tab_modified_forms = TRUE;
       if (ephy_tab_view_get_selected_page (window->tab_view) != GTK_WIDGET (data->embed))

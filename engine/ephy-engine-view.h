@@ -161,6 +161,7 @@ gboolean ephy_engine_web_view_check_close_finish (EphyEngineView *web_view,
                                                  gboolean *prompted,
                                                  GError **error);
 gboolean ephy_engine_web_view_close_is_approved (EphyEngineView *web_view);
+gboolean ephy_engine_web_view_commit_close (EphyEngineView *web_view);
 void ephy_engine_web_view_cancel_close (EphyEngineView *web_view);
 
 void

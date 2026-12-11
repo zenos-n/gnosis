@@ -397,3 +397,13 @@ site handler (saved state) permits reload. Warm feedback and GTK heartbeat stay
 below 400 ms. Also run the existing native close/quit probes for transactional
 multi-tab/multi-window cancellation. Sites without a beforeunload handler now
 behave like ordinary Chromium: Gnosis does not guess whether their data is saved.
+
+`native-tab-destroy-gtk-test.py` uses `native-tab-destroy-gtk-probe.cpp` with the
+same no-default-libraries preload flags as the form-confirmation test. Run with
+`--browser "$GNOSIS" --probe "$PROBE" --xvfb "$XVFB"`. It keeps a strong GTK embed
+reference after closing a background tab, then checks Chromium's real target list:
+the closed target must disappear within 400 ms while the other tab remains alive.
+This catches audio/worker documents surviving a closed GTK tab because asynchronous
+work retained its widget. Native Keep Open and multi-tab/window quit cancellation
+remain covered by the existing close and quit probes. All profiles, HOME/XDG paths,
+D-Bus traffic and display input belong to disposable private fixtures.

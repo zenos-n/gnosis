@@ -658,6 +658,16 @@ struct ViewData {
       }
     });
   }
+  void close() {
+    if (disposed) return;
+    cancel_external_uri();
+    disposed = true;
+    stop_extension_context_probe();
+    protocol->stop();
+    browser->detach_callbacks();
+    browser->shutdown();
+    browser->host = nullptr;
+  }
   ~ViewData() {
     cancel_external_uri();
     stop_extension_context_probe();
@@ -709,9 +719,8 @@ static void ephy_engine_web_view_class_init(EphyEngineViewClass* klass) {
   gtk_widget_class_set_layout_manager_type(widget_class, GTK_TYPE_BIN_LAYOUT);
   object_class->dispose = +[](GObject* object) {
     auto* d = data(EPHY_ENGINE_VIEW(object));
-    if (d && !d->disposed) {
-      d->cancel_external_uri();
-      d->disposed = true; d->stop_extension_context_probe(); d->protocol->stop(); d->browser->detach_callbacks(); d->browser->close(); d->browser->host = nullptr;
+    if (d) {
+      d->close();
       if (gtk_widget_get_parent(d->browser->widget())) gtk_widget_unparent(d->browser->widget());
     }
     G_OBJECT_CLASS(ephy_engine_web_view_parent_class)->dispose(object);
@@ -1256,6 +1265,13 @@ gboolean ephy_engine_web_view_check_close_finish(EphyEngineView* view, GAsyncRes
   const auto flags = g_task_propagate_int(G_TASK(result), error);
   if (prompted) *prompted = flags >= 0 && (flags & 2);
   return flags >= 0 && (flags & 1);
+}
+gboolean ephy_engine_web_view_commit_close(EphyEngineView* view) {
+  g_return_val_if_fail(EPHY_IS_ENGINE_VIEW(view), FALSE);
+  if (!ephy_engine_web_view_close_is_approved(view)) return FALSE;
+  // Pending tasks can retain a detached GTK widget; its document must end now.
+  data(view)->close();
+  return TRUE;
 }
 gboolean ephy_engine_web_view_close_is_approved(EphyEngineView* view) {
   g_return_val_if_fail(EPHY_IS_ENGINE_VIEW(view), FALSE);
