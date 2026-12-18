@@ -480,6 +480,26 @@ static void snapshot_surface(struct wlr_surface *surface, int x, int y, void *da
   }
   gboolean offloaded = state && outer && GDK_IS_WAYLAND_SURFACE(outer) &&
     gnosis_gtk_snapshot_push_browser_surface(s->snapshot, outer, &state->offload);
+  /* GTK aligns the subsurface destination, but cropping an odd logical
+   * inset at 150% still starts halfway between two source texels. Keep the
+   * native page raster on whole texels even for damage-only repaints.
+   * Leave video crops, popup surfaces and resize transforms alone. */
+  if (offloaded && partial && surface == s->host->active->toplevel->base->surface &&
+      geometry.width == gtk_widget_get_width(widget) && geometry.height == gtk_widget_get_height(widget) &&
+      source.x == 0 && source.y == 0) {
+    double scale = gdk_surface_get_scale(outer);
+    double left = round((safe.origin.x - px) * scale);
+    double top = round((safe.origin.y - py) * scale);
+    double width = safe.size.width * scale, height = safe.size.height * scale;
+    if (fabs(source.width - clip.size.width * scale) <= 0.501 &&
+        fabs(source.height - clip.size.height * scale) <= 0.501 &&
+        fabs(width - round(width)) < 0.001 && fabs(height - round(height)) < 0.001 &&
+        left >= 0 && top >= 0 && left + round(width) <= source.width && top + round(height) <= source.height)
+      /* Brave may reuse a larger allocation. Only the visible source
+       * constrains the crop, but GTK draws the entire texture. */
+      bounds = GRAPHENE_RECT_INIT(safe.origin.x - left / scale, safe.origin.y - top / scale,
+                                  gdk_texture_get_width(texture) / scale, gdk_texture_get_height(texture) / scale);
+  }
   gtk_snapshot_push_clip(s->snapshot, &safe);
   if (opaque && offloaded) {
     const GdkRGBA black = {0, 0, 0, 1};
