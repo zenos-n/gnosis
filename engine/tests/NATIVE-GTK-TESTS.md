@@ -157,13 +157,23 @@ filters/results/errors, callback/promise support and excluded/private contexts.
 checks text/link/autoscroll cursors and actual middle-click scrolling, then
 opens real GTK tabs through middle-click, noopener and target-blank links.
 Repeated links to the same URL must each open exactly one tab, while the source
-page stays in place. Run it with both a regular disposable profile and
+page stays in place. It instantiates the actual General preferences page and
+checks that the switch defaults off, then toggles it on and off between clicks:
+background links preserve the selected source, and foreground links select the
+new tab immediately without restarting. Run it with both a regular disposable profile and
 `--incognito-mode` to check routing within the private browser process.
 On an isolated X11 display, set `GNOSIS_XDOTOOL` to exercise actual GTK input
 instead of injecting mouse events into Brave. To check upgrades, first run the
 probe against the previous package with `GNOSIS_SEED_PROFILE=1`, then run the
 current package with the same disposable profile. Cached workers must acquire
 the new navigation listener without registering it twice.
+For the initial-load regression, serve `fixtures/native-cursor-loading.py`
+with Python 3 and run the probe at its root URL with `GNOSIS_CURSOR_LOADING=1`.
+The fixture holds an image response open for 90 seconds. The probe requires a
+native tab identity and exactly one GTK tab per click before the source finishes
+loading; the destination pages load normally. Run this in regular and private
+profiles too. Previously, the tab lookup waited for post-load zoom and silently
+lost every middle-click while this usable source was still loading.
 
 `keyboard-navigation-gtk-probe.cpp` uses actual XTest events through xdotool;
 set `GNOSIS_XDOTOOL` to its executable and run on an isolated X11 display with
@@ -270,6 +280,19 @@ The driver isolates HOME, all XDG directories, profiles, X11 and D-Bus; it asser
 the exact POST body and records GTK popup feedback latency (under 400 ms).
 The native popup capture is `/tmp/gnosis-popup-opener.png`.
 
+`native-download-gtk-probe.cpp` and `native-download-gtk-test.py` exercise attachment
+links through the actual Brave backend and GTK download manager. Compile with the
+usual preload flags and `-Iengine/brave`, then run the driver with `--browser`,
+`--probe` and `--xvfb`; repeat with `--private`. All profiles, destinations, input
+and D-Bus state are disposable. The probe supplies the destination instead of
+opening a file chooser and verifies completed file bytes for same-origin,
+cross-origin, redirect, `target=_blank`/noopener, iframe and blob downloads.
+Optionally pass `--public-url URL` to check a real ZIP response as well; it is
+saved only inside the temporary HOME and validated as a complete ZIP archive.
+The new-tab case reproduces the missing-frame cancellation; download-only targets
+must retain their opener ownership before any document commits. Their empty
+initial document URL must also remain safe for the GTK shell.
+
 `fractional-scale-gtk-test.py` uses a private headless Mutter 50.4 display with
 a virtual 3840×2160 monitor, private HOME/XDG directories and session bus. Compile
 `fractional-scale-gtk-probe.cpp` with the standard preload flags and
@@ -374,3 +397,36 @@ The static HDR image must negotiate its new description without any later DOM
 change, and both the image and video must preserve the surrounding five SDR
 gray bands. The old all-PQ mapping fails the SDR-surface requirement; a mapping
 change without committing asynchronous descriptions fails the static image.
+
+
+`native-startup-a11y-gtk-test.py` uses a refused private AT-SPI socket, a private
+D-Bus/display and temporary HOME/XDG directories. Compile
+`native-startup-a11y-gtk-probe.cpp` as a shared library with GTK4 flags, then pass
+`--browser`, `--probe` and `--log`. Production builds must paint a usable window
+within 400 ms and keep the main loop responsive despite the accessibility error.
+Use `--expect-abort` against the previous release as the negative control;
+`--fatal-criticals --expect-abort` verifies explicit GLib diagnostics still abort.
+Developer builds retain their fatal-critical policy. Accessibility is not disabled.
+
+`native-form-confirmation-gtk-test.py` uses a private bus/Xvfb and HOME/XDG/profile.
+Compile `native-form-confirmation-gtk-probe.cpp` with `-Iengine/brave`, GTK4,
+libadwaita and json-glib cflags, `-shared -fPIC -nodefaultlibs -fno-rtti -fno-exceptions -Wl,-z,lazy`; no GTK
+DT_NEEDED libraries are needed. Run with `--browser "$GNOSIS" --probe "$PROBE"
+--xvfb "$XVFB"`. It checks that populated/hidden fields do not produce browser
+form heuristics on reload, same-tab navigation, tab close or window close, even
+with the retired preference enabled. Real Chromium beforeunload dialogs must
+still preserve the document on Keep Open and navigate on Leave. Removing the
+site handler (saved state) permits reload. Warm feedback and GTK heartbeat stay
+below 400 ms. Also run the existing native close/quit probes for transactional
+multi-tab/multi-window cancellation. Sites without a beforeunload handler now
+behave like ordinary Chromium: Gnosis does not guess whether their data is saved.
+
+`native-tab-destroy-gtk-test.py` uses `native-tab-destroy-gtk-probe.cpp` with the
+same no-default-libraries preload flags as the form-confirmation test. Run with
+`--browser "$GNOSIS" --probe "$PROBE" --xvfb "$XVFB"`. It keeps a strong GTK embed
+reference after closing a background tab, then checks Chromium's real target list:
+the closed target must disappear within 400 ms while the other tab remains alive.
+This catches audio/worker documents surviving a closed GTK tab because asynchronous
+work retained its widget. Native Keep Open and multi-tab/window quit cancellation
+remain covered by the existing close and quit probes. All profiles, HOME/XDG paths,
+D-Bus traffic and display input belong to disposable private fixtures.

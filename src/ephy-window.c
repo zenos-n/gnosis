@@ -166,6 +166,7 @@ struct _EphyWindow {
   GHashTable *action_labels;
   EphyTabView *tab_view;
   EphyTabSwitcherModel *tab_switcher_model;
+  GHashTable *forwarded_keys;
   GtkWidget *tab_switcher;
   AdwTabBar *tab_bar;
   GtkWidget *action_bar_revealer;
@@ -218,7 +219,6 @@ struct _EphyWindow {
   guint force_close : 1;
   guint checking_modified_forms : 1;
   guint checking_tab_modified_forms : 1;
-  guint has_modified_forms : 1;
   guint confirmed_close_with_multiple_tabs : 1;
   guint present_on_insert : 1;
   guint go_to_previous_tab: 1;
@@ -300,91 +300,6 @@ construct_confirm_close_dialog (EphyWindow *window,
   return dialog;
 }
 
-typedef struct {
-  EphyWindow *window;
-  char *address;
-  EphyEmbed *embed;
-  EphyLinkFlags flags;
-} OpenLinkWithConfirmData;
-
-static OpenLinkWithConfirmData *
-open_link_with_confirm_data_new (EphyWindow    *window,
-                                 const char    *address,
-                                 EphyEmbed     *embed,
-                                 EphyLinkFlags  flags)
-{
-  OpenLinkWithConfirmData *data = g_new0 (OpenLinkWithConfirmData, 1);
-
-  data->window = window;
-  data->address = g_strdup (address);
-  data->embed = embed;
-  data->flags = flags;
-
-  if (window)
-    g_object_add_weak_pointer (G_OBJECT (window), (gpointer *)&data->window);
-  if (embed)
-    g_object_add_weak_pointer (G_OBJECT (embed), (gpointer *)&data->embed);
-
-  return data;
-}
-
-static void
-open_link_with_confirm_data_free (OpenLinkWithConfirmData *data)
-{
-  g_clear_weak_pointer (&data->window);
-  g_clear_weak_pointer (&data->embed);
-  g_free (data->address);
-  g_free (data);
-}
-
-static void
-open_link_dialog_cb (AdwAlertDialog          *dialog,
-                     const char              *response,
-                     OpenLinkWithConfirmData *data)
-{
-  if (g_strcmp0 (response, "accept") == 0) {
-    if (data->window && data->embed)
-      ephy_link_open (EPHY_LINK (data->window), data->address, data->embed, data->flags | EPHY_LINK_DONT_PROMPT);
-  } else if (data->window && (data->window->chrome & EPHY_WINDOW_CHROME_LOCATION)) {
-    EphyTitleWidget *title_widget = ephy_header_bar_get_title_widget (EPHY_HEADER_BAR (data->window->header_bar));
-
-    if (EPHY_IS_LOCATION_ENTRY (title_widget))
-      ephy_location_entry_reset (EPHY_LOCATION_ENTRY (title_widget));
-  }
-
-  open_link_with_confirm_data_free (data);
-}
-
-static void
-open_link_has_modified_forms_cb (EphyWebView             *view,
-                                 GAsyncResult            *result,
-                                 OpenLinkWithConfirmData *data)
-{
-  gboolean has_modified_forms;
-
-  has_modified_forms = ephy_web_view_has_modified_forms_finish (view, result, NULL);
-
-  if (data->window && data->embed) {
-    if (has_modified_forms) {
-      AdwDialog *dialog;
-
-      dialog = construct_confirm_close_dialog (data->window,
-                                               _("Leave Website?"),
-                                               _("A form was modified and has not been submitted"),
-                                               _("_Discard Form"));
-      g_signal_connect (dialog, "response",
-                        G_CALLBACK (open_link_dialog_cb),
-                        data);
-      adw_dialog_present (dialog, GTK_WIDGET (data->window));
-      return;
-    }
-
-    ephy_link_open (EPHY_LINK (data->window), data->address, data->embed, data->flags | EPHY_LINK_DONT_PROMPT);
-  }
-
-  open_link_with_confirm_data_free (data);
-}
-
 static void
 impl_remove_child (EphyEmbedContainer *container,
                    EphyEmbed          *child)
@@ -448,20 +363,6 @@ ephy_window_open_link (EphyLink      *link,
 
   if (!embed)
     embed = window->active_embed;
-
-  /* Only check if navigating within an existing embed in the current window */
-  if (embed &&
-      !(flags & (EPHY_LINK_JUMP_TO | EPHY_LINK_NEW_TAB | EPHY_LINK_NEW_WINDOW | EPHY_LINK_DONT_PROMPT)) &&
-      g_settings_get_boolean (EPHY_SETTINGS_MAIN, EPHY_PREFS_WARN_ON_CLOSE_UNSUBMITTED_DATA)) {
-    OpenLinkWithConfirmData *data;
-
-    data = open_link_with_confirm_data_new (window, address, embed, flags);
-    ephy_web_view_has_modified_forms (ephy_embed_get_web_view (embed),
-                                      NULL,
-                                      (GAsyncReadyCallback)open_link_has_modified_forms_cb,
-                                      data);
-    return embed;
-  }
 
   if (flags & EPHY_LINK_BOOKMARK)
     ephy_web_view_set_visit_type (ephy_embed_get_web_view (embed),
@@ -719,82 +620,6 @@ notify_fullscreen_cb (EphyWindow *window)
     window->show_fullscreen_header_bar = FALSE;
 }
 
-#if 0
-/* Disabled due to https://gitlab.gnome.org/GNOME/epiphany/-/issues/1915 */
-static gboolean
-ephy_window_should_view_receive_key_press_event (EphyWindow      *window,
-                                                 guint            keyval,
-                                                 GdkModifierType  state)
-{
-  state &= (GDK_CONTROL_MASK | GDK_SHIFT_MASK | GDK_ALT_MASK);
-
-  /* Focus location entry */
-  if (keyval == GDK_KEY_F6)
-    return FALSE;
-
-  /* Websites are allowed to override most Epiphany accelerators, but not
-   * window or tab management accelerators. */
-  if (state == GDK_CONTROL_MASK)
-    return keyval != GDK_KEY_n &&            /* New Window */
-           keyval != GDK_KEY_q &&            /* Quit */
-           keyval != GDK_KEY_T &&            /* Reopen Closed Tab */
-           keyval != GDK_KEY_t &&            /* New Tab */
-           keyval != GDK_KEY_w &&            /* Close Tab */
-           keyval != GDK_KEY_Page_Up &&      /* Previous Tab */
-           keyval != GDK_KEY_KP_Page_Up &&   /* Previous Tab */
-           keyval != GDK_KEY_Page_Down &&    /* Next Tab */
-           keyval != GDK_KEY_KP_Page_Down && /* Next Tab */
-           keyval != GDK_KEY_Tab &&          /* Next Tab */
-           keyval != GDK_KEY_KP_Tab &&       /* Next Tab */
-           keyval != GDK_KEY_ISO_Left_Tab;   /* Previous Tab (Shift+Tab -> ISO Left Tab) */
-
-  if (state == (GDK_SHIFT_MASK | GDK_CONTROL_MASK))
-    return keyval != GDK_KEY_n &&            /* New Incognito Window */
-           keyval != GDK_KEY_Page_Up &&      /* Move Tab Left */
-           keyval != GDK_KEY_KP_Page_Up &&   /* Move Tab Left */
-           keyval != GDK_KEY_Page_Down &&    /* Move Tab Right */
-           keyval != GDK_KEY_KP_Page_Down;   /* Move Tab Right */
-
-  if (state == GDK_ALT_MASK)
-    return keyval != GDK_KEY_Left &&      /* Back */
-           keyval != GDK_KEY_Right &&     /* Forward */
-           keyval != GDK_KEY_Home &&      /* Homepage */
-           keyval != GDK_KEY_1 &&         /* Switch To Tab 1 */
-           keyval != GDK_KEY_2 &&         /* Switch To Tab 2 */
-           keyval != GDK_KEY_3 &&         /* Switch To Tab 3 */
-           keyval != GDK_KEY_4 &&         /* Switch To Tab 4 */
-           keyval != GDK_KEY_5 &&         /* Switch To Tab 5 */
-           keyval != GDK_KEY_6 &&         /* Switch To Tab 6 */
-           keyval != GDK_KEY_7 &&         /* Switch To Tab 7 */
-           keyval != GDK_KEY_8 &&         /* Switch To Tab 8 */
-           keyval != GDK_KEY_9 &&         /* Switch To Tab 9 */
-           keyval != GDK_KEY_0;           /* Switch To Tab 10 */
-
-  return TRUE;
-}
-
-static gboolean
-handle_key_cb (EphyWindow            *window,
-               guint                  keyval,
-               guint                  keycode,
-               GdkModifierType        state,
-               GtkEventControllerKey *controller)
-{
-  EphyWebView *view;
-
-  if (!window->active_embed)
-    return GDK_EVENT_PROPAGATE;
-
-  view = ephy_embed_get_web_view (window->active_embed);
-  if (gtk_window_get_focus (GTK_WINDOW (window)) != GTK_WIDGET (view))
-    return GDK_EVENT_PROPAGATE;
-
-  if (ephy_window_should_view_receive_key_press_event (window, keyval, state))
-    return gtk_event_controller_key_forward (controller, GTK_WIDGET (view));
-
-  return GDK_EVENT_PROPAGATE;
-}
-#endif
 
 static void
 on_set_background_status (GObject      *source_object,
@@ -3018,7 +2843,7 @@ finish_tab_close (TabHasModifiedFormsData *data,
     EphyWindow *window = data->window;
     AdwTabView *tabs = ephy_tab_view_get_tab_view (window->tab_view);
     EphyEngineView *view = EPHY_ENGINE_VIEW (ephy_embed_get_web_view (data->embed));
-    approve = approve && ephy_engine_web_view_close_is_approved (view);
+    approve = approve && ephy_engine_web_view_commit_close (view);
     if (approve) {
       window->checking_tab_modified_forms = TRUE;
       if (ephy_tab_view_get_selected_page (window->tab_view) != GTK_WIDGET (data->embed))
@@ -3038,38 +2863,12 @@ finish_tab_close (TabHasModifiedFormsData *data,
 }
 
 static void
-tab_has_modified_forms_dialog_cb (AdwAlertDialog          *dialog,
-                                  const char              *response,
-                                  TabHasModifiedFormsData *data)
-{
-  finish_tab_close (data, g_str_equal (response, "accept"));
-}
-
-static void
-tab_has_modified_forms_cb (EphyWebView             *view,
-                           GAsyncResult            *result,
-                           TabHasModifiedFormsData *data)
-{
-  AdwDialog *dialog;
-  gboolean modified = ephy_web_view_has_modified_forms_finish (view, result, NULL);
-  if (!modified || !data->window || data->window->closing || !data->page) {
-    finish_tab_close (data, !modified);
-    return;
-  }
-  dialog = construct_confirm_close_dialog (data->window,
-    _("Leave Website?"), _("A form was modified and has not been submitted"), _("_Discard Form"));
-  g_signal_connect (dialog, "response", G_CALLBACK (tab_has_modified_forms_dialog_cb), data);
-  adw_dialog_present (dialog, GTK_WIDGET (data->window));
-}
-
-static void
 native_tab_close_checked (EphyEngineView         *view,
                           GAsyncResult           *result,
                           TabHasModifiedFormsData *data)
 {
   g_autoptr (GError) error = NULL;
-  gboolean prompted = FALSE;
-  gboolean approve = ephy_engine_web_view_check_close_finish (view, result, &prompted, &error);
+  gboolean approve = ephy_engine_web_view_check_close_finish (view, result, NULL, &error);
   if (!approve || !data->window || data->window->closing || !data->page) {
     if (error && data->window && !data->window->closing)
       adw_toast_overlay_add_toast (ADW_TOAST_OVERLAY (data->window->toast_overlay),
@@ -3077,11 +2876,8 @@ native_tab_close_checked (EphyEngineView         *view,
     finish_tab_close (data, FALSE);
     return;
   }
-  if (!prompted && g_settings_get_boolean (EPHY_SETTINGS_MAIN, EPHY_PREFS_WARN_ON_CLOSE_UNSUBMITTED_DATA))
-    ephy_web_view_has_modified_forms (EPHY_WEB_VIEW (view), NULL,
-                                      (GAsyncReadyCallback)tab_has_modified_forms_cb, data);
-  else
-    finish_tab_close (data, TRUE);
+  /* Form defaults cannot distinguish unsaved work from autofill or autosave. */
+  finish_tab_close (data, TRUE);
 }
 
 static gboolean
@@ -3163,7 +2959,7 @@ tab_view_close_page_cb (AdwTabView *tab_view,
 
     /* Last window, check ongoing downloads before closing the tab */
     if (ephy_shell_get_n_windows (ephy_shell_get_default ()) == 1) {
-      if (check_and_run_downloads_in_background (window)) {
+    if (check_and_run_downloads_in_background (window)) {
         adw_tab_view_close_page_finish (tab_view, page, FALSE);
         return GDK_EVENT_STOP;
       }
@@ -3429,7 +3225,6 @@ tab_switcher_key_pressed_cb (GtkEventControllerKey *controller,
 {
   gboolean active;
 
-  (void)controller; (void)keycode;
   if (window->closing)
     return GDK_EVENT_PROPAGATE;
   active = ephy_tab_switcher_model_get_active (window->tab_switcher_model);
@@ -3443,6 +3238,13 @@ tab_switcher_key_pressed_cb (GtkEventControllerKey *controller,
     int direction = (state & GDK_SHIFT_MASK) || keyval == GDK_KEY_ISO_Left_Tab ? -1 : 1;
     adw_tab_overview_set_open (ADW_TAB_OVERVIEW (window->overview), FALSE);
     ephy_tab_switcher_model_begin (window->tab_switcher_model, direction);
+    return GDK_EVENT_STOP;
+  }
+  /* GTK application accelerators can run before the focused view's bubble
+   * handler. Give the page first refusal, leaving reserved keys to GTK. */
+  if (!active && window->active_embed && (state & GDK_CONTROL_MASK) &&
+      ephy_engine_web_view_forward_shortcut (EPHY_ENGINE_VIEW (ephy_embed_get_web_view (window->active_embed)), controller)) {
+    g_hash_table_add (window->forwarded_keys, GUINT_TO_POINTER (keycode));
     return GDK_EVENT_STOP;
   }
   if (!active)
@@ -3478,7 +3280,10 @@ tab_switcher_key_released_cb (GtkEventControllerKey *controller,
                               guint keyval, guint keycode,
                               GdkModifierType state, EphyWindow *window)
 {
-  (void)controller; (void)keycode; (void)state;
+  /* GTK consumes the release for a handled press. Ctrl may already be up. */
+  if (!window->closing && g_hash_table_remove (window->forwarded_keys, GUINT_TO_POINTER (keycode)) &&
+      window->active_embed)
+    ephy_engine_web_view_forward_shortcut (EPHY_ENGINE_VIEW (ephy_embed_get_web_view (window->active_embed)), controller);
   if (!window->closing && (keyval == GDK_KEY_Control_L || keyval == GDK_KEY_Control_R))
     ephy_tab_switcher_model_commit (window->tab_switcher_model);
 }
@@ -3513,6 +3318,7 @@ setup_tab_switcher (EphyWindow *window)
   GtkWidget *zoom_box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 12);
 
   window->content_overlay = overlay;
+  window->forwarded_keys = g_hash_table_new (g_direct_hash, g_direct_equal);
   window->tab_switcher_model = ephy_tab_switcher_model_new (ephy_tab_view_get_tab_view (window->tab_view), EPHY_SETTINGS_MAIN);
   window->tab_switcher = ephy_tab_switcher_new (window->tab_switcher_model);
   gtk_overlay_set_child (GTK_OVERLAY (overlay), GTK_WIDGET (window->tab_view));
@@ -3697,6 +3503,7 @@ ephy_window_dispose (GObject *object)
     if (window->tab_switcher_model)
       ephy_tab_switcher_model_cancel (window->tab_switcher_model);
     g_clear_object (&window->tab_switcher_model);
+    g_clear_pointer (&window->forwarded_keys, g_hash_table_unref);
 
     g_cancellable_cancel (window->cancellable);
     g_clear_object (&window->cancellable);
@@ -4429,10 +4236,6 @@ ephy_window_constructed (GObject *object)
   GtkEventController *scroll_controller;
   GtkGesture *pan_gesture;
 
-#if 0
-  /* Disabled due to https://gitlab.gnome.org/GNOME/epiphany/-/issues/1915 */
-  GtkEventController *controller;
-#endif
 
   G_OBJECT_CLASS (ephy_window_parent_class)->constructed (object);
 
@@ -5069,7 +4872,6 @@ ephy_window_cancel_close (EphyWindow *window)
   for (GList *l = embeds; l; l = l->next)
     ephy_engine_web_view_cancel_close (EPHY_ENGINE_VIEW (ephy_embed_get_web_view (l->data)));
   g_list_free (embeds);
-  window->has_modified_forms = FALSE;
 }
 
 void
@@ -5087,13 +4889,6 @@ ephy_window_handle_quit_with_modified_forms (EphyWindow *window)
   }
 }
 
-guint
-ephy_window_get_has_modified_forms (EphyWindow *window)
-{
-  g_assert (EPHY_IS_WINDOW (window));
-  return window->has_modified_forms;
-}
-
 static void
 force_close_window_cb (EphyWindow *window)
 {
@@ -5105,10 +4900,8 @@ static void
 stop_window_close_after_modified_forms_check (WindowHasModifiedFormsData *data)
 {
   EphyShell *shell = ephy_shell_get_default ();
-  if (data->window) {
+  if (data->window)
     data->window->checking_modified_forms = FALSE;
-    data->window->has_modified_forms = FALSE;
-  }
   if (ephy_shell_get_checking_modified_forms (shell)) {
     GList *windows = gtk_application_get_windows (GTK_APPLICATION (shell));
     ephy_shell_set_checking_modified_forms (shell, FALSE);
@@ -5130,38 +4923,12 @@ continue_window_close_after_modified_forms_check (WindowHasModifiedFormsData *da
 }
 
 static void
-window_modified_form_checked (EphyWebView              *view,
-                              GAsyncResult             *result,
-                              WindowHasModifiedFormsData *data)
-{
-  AdwDialog *dialog;
-  gboolean modified = ephy_web_view_has_modified_forms_finish (view, result, NULL);
-  if (!data->window || data->window->closing) {
-    stop_window_close_after_modified_forms_check (data);
-    return;
-  }
-  if (!modified) {
-    continue_window_close_after_modified_forms_check (data);
-    return;
-  }
-  data->window->has_modified_forms = TRUE;
-  dialog = construct_confirm_close_dialog (data->window,
-    _("Leave Website?"), _("A form was modified and has not been submitted"), _("_Discard Form"));
-  g_signal_connect_swapped (dialog, "response::accept",
-    G_CALLBACK (continue_window_close_after_modified_forms_check), data);
-  g_signal_connect_swapped (dialog, "response::cancel",
-    G_CALLBACK (stop_window_close_after_modified_forms_check), data);
-  adw_dialog_present (dialog, GTK_WIDGET (data->window));
-}
-
-static void
 native_window_close_checked (EphyEngineView             *view,
                              GAsyncResult              *result,
                              WindowHasModifiedFormsData *data)
 {
   g_autoptr (GError) error = NULL;
-  gboolean prompted = FALSE;
-  gboolean approve = ephy_engine_web_view_check_close_finish (view, result, &prompted, &error);
+  gboolean approve = ephy_engine_web_view_check_close_finish (view, result, NULL, &error);
   if (!approve || !data->window || data->window->closing) {
     if (error && data->window && !data->window->closing)
       adw_toast_overlay_add_toast (ADW_TOAST_OVERLAY (data->window->toast_overlay),
@@ -5169,11 +4936,7 @@ native_window_close_checked (EphyEngineView             *view,
     stop_window_close_after_modified_forms_check (data);
     return;
   }
-  if (!prompted && g_settings_get_boolean (EPHY_SETTINGS_MAIN, EPHY_PREFS_WARN_ON_CLOSE_UNSUBMITTED_DATA))
-    ephy_web_view_has_modified_forms (EPHY_WEB_VIEW (view), NULL,
-                                      (GAsyncReadyCallback)window_modified_form_checked, data);
-  else
-    continue_window_close_after_modified_forms_check (data);
+  continue_window_close_after_modified_forms_check (data);
 }
 
 static gboolean
@@ -5196,7 +4959,6 @@ continue_window_close_check (gpointer pointer)
       return G_SOURCE_REMOVE;
     }
     window->checking_modified_forms = FALSE;
-    window->has_modified_forms = FALSE;
     if (check_and_run_downloads_in_background (window)) {
       stop_window_close_after_modified_forms_check (data);
       return G_SOURCE_REMOVE;
@@ -5309,8 +5071,7 @@ ephy_window_can_close (EphyWindow *window)
  * @window: an #EphyWindow
  *
  * Try to close the window. The window might refuse to close
- * if there are ongoing download operations or unsubmitted
- * modified forms.
+ * if there are ongoing downloads or a website refuses to leave.
  *
  * Returns: %TRUE if the window is closed, or %FALSE otherwise
  **/

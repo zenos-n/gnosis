@@ -4,6 +4,7 @@ import argparse
 import http.server
 import os
 from pathlib import Path
+import re
 import resource
 import signal
 import subprocess
@@ -14,7 +15,9 @@ import time
 
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('--gnosis', required=True, type=Path)
-p.add_argument('--probe', required=True, type=Path)
+mode = p.add_mutually_exclusive_group(required=True)
+mode.add_argument('--probe', type=Path)
+mode.add_argument('--check-crop', action='store_true', help='Check native page sampling at 150% using gdctl beside Mutter')
 p.add_argument('--mutter', required=True, type=Path)
 p.add_argument('--log', type=Path, default=Path('/tmp/gnosis-fractional-scale.log'))
 p.add_argument('--inside', action='store_true', help=argparse.SUPPRESS)
@@ -48,8 +51,52 @@ if not a.inside:
             proc.wait(timeout=5)
     if result or 'FRACTIONAL_SCALE_PASS' not in a.log.read_text():
         raise SystemExit(f'Fractional-scale regression failed; see {a.log}')
-    print('FRACTIONAL_SCALE_PASS: actual buffers at100/166.67/200/125/100%, live transitions')
+    if a.check_crop:
+        print('FRACTIONAL_SCALE_PASS: whole-pixel native page crop at 150%')
+        raise SystemExit(0)
+    print('FRACTIONAL_SCALE_PASS: actual buffers at100/150/166.67/200/125/100%, live transitions')
     raise SystemExit(0)
+
+def check_crop(command):
+    # The private virtual display is the only output on this session bus.
+    subprocess.run([str(a.mutter.with_name('gdctl')), 'set', '-L', '-M', 'Meta-0',
+                    '--scale', '1.5', '--primary'], check=True)
+    destinations = {}
+    with subprocess.Popen(command, env=dict(os.environ, WAYLAND_DEBUG='client')) as browser:
+        try:
+            with a.log.open(errors='replace') as trace:
+                deadline = time.monotonic() + 30
+                while time.monotonic() < deadline and browser.poll() is None:
+                    line = trace.readline()
+                    if not line:
+                        time.sleep(.02)
+                        continue
+                    match = re.search(r'wp_viewport#(\d+)\.set_(destination|source)\(([^)]+)\)', line)
+                    if not match:
+                        continue
+                    viewport, kind, args = match.groups()
+                    values = tuple(map(float, args.split(',')))
+                    if kind == 'destination':
+                        destinations[viewport] = values
+                        continue
+                    x, y, width, height = values
+                    if width < 600 or height < 400 or viewport not in destinations:
+                        continue  # Ignore the solid background and small popups.
+                    w, h = destinations[viewport]
+                    if (width, height) != (w * 1.5, h * 1.5):
+                        continue  # Wait for the native-density page.
+                    if not x.is_integer() or not y.is_integer():
+                        raise AssertionError(f'Fractional page source at 150%: {values}')
+                    print('FRACTIONAL_SCALE_PASS native page crop', values, flush=True)
+                    return
+            raise AssertionError('No native 150% page subsurface seen')
+        finally:
+            if browser.poll() is None:
+                browser.terminate()
+                try:
+                    browser.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    browser.kill()
 
 compositor = subprocess.Popen([str(a.mutter), '--headless', '--wayland', '--no-x11',
                                '--virtual-monitor', '3840x2160', '--wayland-display', 'fractional-test'])
@@ -72,10 +119,14 @@ try:
         time.sleep(.1)
     else:
         raise AssertionError('Private Wayland display unavailable')
-    env = dict(os.environ, LD_PRELOAD=str(a.probe.resolve()), GNOSIS_FRACTIONAL_TEST='1')
-    subprocess.run([str(a.gnosis.resolve()), '--incognito-mode',
-                    '--profile=' + str(Path(os.environ['XDG_DATA_HOME']) / 'profile'),
-                    f'http://127.0.0.1:{server.server_port}/fractional.html'], env=env, check=True, timeout=100)
+    command = [str(a.gnosis.resolve()), '--incognito-mode',
+               '--profile=' + str(Path(os.environ['XDG_DATA_HOME']) / 'profile'),
+               f'http://127.0.0.1:{server.server_port}/fractional.html']
+    if a.check_crop:
+        check_crop(command)
+    else:
+        env = dict(os.environ, LD_PRELOAD=str(a.probe.resolve()), GNOSIS_FRACTIONAL_TEST='1')
+        subprocess.run(command, env=env, check=True, timeout=100)
 finally:
     server.shutdown()
     compositor.terminate()

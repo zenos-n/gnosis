@@ -131,6 +131,30 @@ test_is_empty (const IsEmptyTest *test)
 }
 
 static void
+test_browser_addresses (void)
+{
+  const char *addresses[] = {
+    "brave://flags/#enable-unsafe-webgpu",
+    "brave://settings/shields",
+    "brave://gpu",
+    "BRAVE://version/",
+    "chrome://flags/#enable-unsafe-webgpu",
+  };
+
+  for (guint i = 0; i < G_N_ELEMENTS (addresses); i++) {
+    g_autofree char *normalized = ephy_embed_utils_normalize_or_autosearch_address (addresses[i]);
+
+    g_assert_true (ephy_embed_utils_address_has_web_scheme (addresses[i]));
+    g_assert_true (ephy_embed_utils_address_is_valid (addresses[i]));
+    g_assert_cmpstr (normalized, ==, addresses[i]);
+  }
+
+  g_assert_false (ephy_embed_utils_address_has_browser_scheme ("brave:flags"));
+  g_assert_false (ephy_embed_utils_address_has_browser_scheme ("brave-other://flags"));
+  g_assert_false (ephy_embed_utils_address_has_browser_scheme ("how to open brave://flags"));
+}
+
+static void
 test_native_extension_address (void)
 {
   const char *uri = "chrome-extension://abcdefghijklmnopabcdefghijklmnop/dashboard.html";
@@ -152,6 +176,7 @@ main (int   argc,
   _ephy_shell_create_instance (EPHY_EMBED_SHELL_MODE_TEST);
 
   g_test_add_func ("/embed/ephy-embed-utils/native_extension_address", test_native_extension_address);
+  g_test_add_func ("/embed/ephy-embed-utils/browser_addresses", test_browser_addresses);
 
   for (i = 0; i < G_N_ELEMENTS (tests_has_scheme); i++) {
     SchemeTest test;

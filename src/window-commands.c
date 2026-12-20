@@ -1373,58 +1373,6 @@ window_cmd_stop (GSimpleAction *action,
   ephy_engine_web_view_stop_loading (EPHY_GET_WEBKIT_WEB_VIEW_FROM_EMBED (embed));
 }
 
-static void
-check_tab_has_modified_forms_confirm_cb (AdwAlertDialog *dialog,
-                                         const char     *response,
-                                         EphyEmbed      *embed)
-{
-  EphyEngineView *view = EPHY_GET_WEBKIT_WEB_VIEW_FROM_EMBED (embed);
-
-  if (strcmp (response, "discard") == 0) {
-    gtk_widget_grab_focus (GTK_WIDGET (embed));
-    ephy_engine_web_view_reload (view);
-  }
-
-  g_object_unref (embed);
-}
-
-static void
-check_tab_has_modified_forms_and_reload_cb (EphyWebView  *view,
-                                            GAsyncResult *result,
-                                            EphyEmbed    *embed)
-{
-  GtkRoot *window = gtk_widget_get_root (GTK_WIDGET (view));
-  AdwDialog *dialog;
-  gboolean has_modified_forms;
-
-  has_modified_forms = ephy_web_view_has_modified_forms_finish (view, result, NULL);
-  if (has_modified_forms) {
-    dialog = adw_alert_dialog_new (_("Reload Website?"),
-                                   _("A form was modified and has not been submitted"));
-
-    adw_alert_dialog_add_responses (ADW_ALERT_DIALOG (dialog),
-                                    "cancel", _("_Cancel"),
-                                    "discard", _("_Discard Form"),
-                                    NULL);
-
-    adw_alert_dialog_set_response_appearance (ADW_ALERT_DIALOG (dialog),
-                                              "discard",
-                                              ADW_RESPONSE_DESTRUCTIVE);
-
-    g_signal_connect (dialog, "response",
-                      G_CALLBACK (check_tab_has_modified_forms_confirm_cb), embed);
-
-    adw_dialog_present (dialog, GTK_WIDGET (window));
-
-    return;
-  }
-
-  gtk_widget_grab_focus (GTK_WIDGET (embed));
-  ephy_engine_web_view_reload (EPHY_ENGINE_VIEW (view));
-
-  g_object_unref (embed);
-}
-
 void
 window_cmd_reload (GSimpleAction *action,
                    GVariant      *parameter,
@@ -1436,10 +1384,8 @@ window_cmd_reload (GSimpleAction *action,
   embed = EPHY_EMBED (ephy_tab_view_get_current_page (ephy_window_get_tab_view (window)));
   g_assert (embed);
 
-  ephy_web_view_has_modified_forms (ephy_embed_get_web_view (embed),
-                                    NULL,
-                                    (GAsyncReadyCallback)check_tab_has_modified_forms_and_reload_cb,
-                                    g_object_ref (embed));
+  gtk_widget_grab_focus (GTK_WIDGET (embed));
+  ephy_engine_web_view_reload (EPHY_ENGINE_VIEW (ephy_embed_get_web_view (embed)));
 }
 
 void

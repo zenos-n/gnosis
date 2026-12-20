@@ -21,8 +21,8 @@ application identifiers independent from Select and Epiphany.
 
 For local build-and-launch workflows, use `nix run`; it already builds the app.
 Do not run a separate `nix build` first.
-Close outdated Gnosis instances as soon as an application build starts. The
-user explicitly prefers this to leaving old windows available during builds.
+Keep the user’s active Gnosis instances open during builds and tests. Use
+isolated disposable profiles for testing; do not interrupt active browsing.
 
 Prefer small, version/hash-checked changes to the prebuilt Brave binary or a
 native shim over a local Chromium rebuild. The user accepts some upgrade

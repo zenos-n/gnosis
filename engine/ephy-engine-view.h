@@ -17,6 +17,7 @@ G_BEGIN_DECLS
  */
 #define EPHY_TYPE_ENGINE_VIEW (ephy_engine_web_view_get_type())
 G_DECLARE_DERIVABLE_TYPE(EphyEngineView, ephy_engine_web_view, EPHY, ENGINE_VIEW, GtkWidget)
+gboolean ephy_engine_web_view_forward_shortcut(EphyEngineView *view, GtkEventControllerKey *controller);
 gboolean ephy_engine_web_view_handle_vim_key(EphyEngineView *view, guint key, GdkModifierType modifiers);
 guint64 ephy_engine_web_view_get_document_epoch(EphyEngineView *view);
 typedef struct _EphyEngineHistory EphyEngineHistory;
@@ -161,6 +162,7 @@ gboolean ephy_engine_web_view_check_close_finish (EphyEngineView *web_view,
                                                  gboolean *prompted,
                                                  GError **error);
 gboolean ephy_engine_web_view_close_is_approved (EphyEngineView *web_view);
+gboolean ephy_engine_web_view_commit_close (EphyEngineView *web_view);
 void ephy_engine_web_view_cancel_close (EphyEngineView *web_view);
 
 void

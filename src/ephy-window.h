@@ -71,7 +71,6 @@ gboolean          ephy_window_close               (EphyWindow *window);
 
 void              ephy_window_handle_quit_with_modified_forms (EphyWindow *window);
 
-guint             ephy_window_get_has_modified_forms (EphyWindow *window);
 
 EphyWindowChrome  ephy_window_get_chrome          (EphyWindow *window);
 

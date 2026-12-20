@@ -64,6 +64,57 @@ static void key(const char* keys){steps.push_back([keys]{
   int status=0;if(!g_spawn_sync(nullptr,focus,nullptr,G_SPAWN_DEFAULT,nullptr,nullptr,nullptr,nullptr,&status,nullptr)||status||
     !g_spawn_sync(nullptr,command,nullptr,G_SPAWN_DEFAULT,nullptr,nullptr,nullptr,nullptr,&status,nullptr)||status)fail("XTest key");
 });}
+// Exercise the real window accelerators before testing native editing.
+static void page_shortcuts() {
+  script(R"JS(
+    input.focus();
+    window.initialScale = devicePixelRatio;
+    window.received = [];
+    window.shortcutController = new AbortController();
+    window.released = [];
+    addEventListener('keyup', e => {
+      if (e.isTrusted && e.key !== 'Control') released.push(e.code);
+    }, {signal: shortcutController.signal});
+    for (const type of ['keydown', 'wheel']) {
+      window.addEventListener(type, event => {
+        if (event.ctrlKey && event.isTrusted && event.key !== 'Control') {
+          received.push(event.code || 'wheel');
+          event.preventDefault();
+        }
+      }, {passive: false, signal: shortcutController.signal});
+    }
+  )JS");
+  key("ctrl+equal"); key("ctrl+minus"); key("ctrl+0"); key("ctrl+z");
+  key("ctrl+a"); key("ctrl+s"); key("ctrl+f"); key("ctrl+k");
+  expect("received.join(',')==='Equal,Minus,Digit0,KeyZ,KeyA,KeyS,KeyF,KeyK' && devicePixelRatio===initialScale");
+  expect("released.join(',')===received.join(',')");
+  // Keep Ctrl held across GTK frames while the nested seat processes the wheel.
+  auto wheel = [] {
+    for (const char* args : {"mousemove 550 400 keydown ctrl", "click 4", "keyup ctrl"}) {
+      steps.push_back([args] {
+        int status;
+        g_autofree char *tool = g_shell_quote(g_getenv("GNOSIS_XDOTOOL"));
+        g_autofree char *command = g_strdup_printf("%s %s", tool, args);
+        if (!g_spawn_command_line_sync(command, nullptr, nullptr, &status, nullptr) || status) fail("wheel");
+      });
+    }
+  };
+  wheel();
+  expect("received.at(-1)==='wheel' && devicePixelRatio===initialScale");
+  script("shortcutController.abort()");
+  key("ctrl+equal"); expect("devicePixelRatio>initialScale");
+  key("ctrl+0"); expect("devicePixelRatio===initialScale");
+  wheel();
+  expect("devicePixelRatio>initialScale");
+  key("ctrl+0"); expect("devicePixelRatio===initialScale");
+  key("ctrl+f");
+  steps.push_back([] {
+    auto* toolbar = find(GTK_WIDGET(window), "EphyFindToolbar");
+    if (!toolbar || !gtk_widget_get_mapped(toolbar)) fail("unclaimed Ctrl+F did not open GTK find");
+  });
+  key("Escape");
+  steps.push_back([] { page->focus(); });
+}
 static void picker(bool visible){steps.push_back([visible]{auto*p=find(GTK_WIDGET(window),"GtkEmojiChooser");if(bool(p&&gtk_widget_get_mapped(p))!=visible)fail(visible?"native picker missing":"unexpected picker");
  static bool captured;if(visible&&!captured&&last_caret.width<=2&&g_getenv("GNOSIS_CAPTURE_TOOL")){captured=true;char*argv[]={const_cast<char*>(g_getenv("GNOSIS_CAPTURE_TOOL")),const_cast<char*>("-window"),const_cast<char*>("root"),const_cast<char*>("/tmp/gnosis-emoji-anchor.png"),nullptr};int status=0;if(!g_spawn_sync(nullptr,argv,nullptr,G_SPAWN_DEFAULT,nullptr,nullptr,nullptr,nullptr,&status,nullptr)||status)fail("isolated capture");}});}
 static void pick(const char* emoji){steps.push_back([emoji]{auto*p=find(GTK_WIDGET(window),"GtkEmojiChooser");if(!p||!gtk_widget_get_mapped(p))fail("no mapped emoji chooser");verify_picker(p);g_signal_emit_by_name(p,"emoji-picked",emoji);});}
@@ -82,6 +133,7 @@ static gboolean start(gpointer){
   auto view=reinterpret_cast<void*(*)(void*)>(dlsym(RTLD_DEFAULT,"ephy_embed_get_web_view"));
   auto get=reinterpret_cast<std::shared_ptr<GnosisBrave::Page>(*)(void*)>(dlsym(RTLD_DEFAULT,"_Z27ephy_engine_view_brave_pageP15_EphyEngineView"));
   if(!embed(window))return G_SOURCE_CONTINUE;page=get(view(embed(window)));started=g_get_monotonic_time();
+  page_shortcuts();
   script("input.focus();input.setSelectionRange(6,11)");anchor("(()=>{const r=input.getBoundingClientRect();return [r.x,r.y,r.width,r.height]})()");key("ctrl+semicolon");picker(true);pick("🙂");picker(false);expect("input.value==='hello 🙂'&&document.activeElement===input");
   key("ctrl+z");expect("input.value==='hello world'");
   script("input.focus();input.setSelectionRange(0,0)");anchor("(()=>{const r=input.getBoundingClientRect();return [r.x,r.y,r.width,r.height]})()");key("ctrl+semicolon");picker(true);steps.push_back([]{first_caret=last_caret;if(last_caret.width>2)fail("collapsed caret wider than text cursor");});key("Escape");

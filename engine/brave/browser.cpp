@@ -277,6 +277,7 @@ public:
   std::deque<NavigationTarget> pending_navigation;
   unsigned pending_adoptions = 0;
   std::map<std::string, std::weak_ptr<Page>> frame_owners;
+  std::map<std::string, std::weak_ptr<Page>> download_openers;
   std::map<std::string, DownloadProgress> downloads;
   std::set<std::string> download_guids;
   std::string download_directory;
@@ -943,6 +944,11 @@ public:
     }
     if (strcmp(text(info, "type"), "page")) return;
     const std::string uri = text(info, "url");
+    // A download-only new tab may never commit a document or attach to GTK.
+    // Chromium retains its opener frame even for target=_blank with noopener.
+    auto opener_frame = frame_owners.find(text(info, "openerFrameId"));
+    if (opener_frame != frame_owners.end())
+      download_openers[text(info, "targetId")] = opener_frame->second;
     if (targets.contains(text(info, "targetId"))) return;
     for (auto& [token, weak] : pages) if (auto page = weak.lock()) {
       if (!page->target.empty() || (page->state_->bootstrap != uri &&
@@ -996,6 +1002,10 @@ public:
             download_guids.insert(guid);
             auto found = frame_owners.find(text(params, "frameId"));
             auto page = found == frame_owners.end() ? nullptr : found->second.lock();
+            if (!page) {
+              auto opener = download_openers.find(text(params, "frameId"));
+              if (opener != download_openers.end()) page = opener->second.lock();
+            }
             if (!g_uuid_string_is_valid(guid.c_str()) || !page || page->is_closed() || !page->download_begin) {
               g_message("Brave download rejected: valid-guid=%d known-frame=%d active-page=%d", g_uuid_string_is_valid(guid.c_str()),
                 found != frame_owners.end(), page && !page->is_closed());
@@ -1100,6 +1110,7 @@ public:
               if (page->changed) page->changed();
             }
           } else if (method == "Target.targetDestroyed") {
+            download_openers.erase(text(params, "targetId"));
             if (keepassxc_target == text(params, "targetId")) { keepassxc_ready = false; keepassxc_session.clear(); keepassxc_target.clear(); }
             for (auto& [token, weak] : pages) if (auto owner = weak.lock())
               if (owner->state_->devtools_target == text(params, "targetId")) {
@@ -1462,8 +1473,7 @@ Page::Page(GtkWidget* widget, bool ephemeral) : state_(std::make_unique<State>(w
     if (self->state_->vim_context) if (const char* command = gnosis_compositor_vim_key(value, modifiers)) { self->vim_key(command); return TRUE; }
     if (gnosis_compositor_is_host_shortcut(value, modifiers)) return FALSE;
     self->send_key(gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(controller)));
-    // Let GTK's window shortcuts continue through their normal propagation path.
-    return !(modifiers & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SUPER_MASK));
+    return TRUE;
   }), this);
   g_signal_connect(keys, "key-released", G_CALLBACK(+[](GtkEventControllerKey* controller, guint value, guint, GdkModifierType modifiers, Page* self) {
     if (self->state_->vim_context && gnosis_compositor_vim_key(value, modifiers)) return;
@@ -2183,12 +2193,20 @@ void Page::handle(const std::string& method, JsonObject* params, bool frame_even
           update_vim(metadata_context->first);
           return;
         }
-        if (std::string(text(value, "kind")) == "vim-action") {
-          if (!vim_mode || state_->extension_popup || is_closed()) return;
+        const bool shortcut = std::string(text(value, "kind")) == "shortcut";
+        if (shortcut || std::string(text(value, "kind")) == "vim-action") {
+          if ((!shortcut && !vim_mode) || state_->extension_popup || is_closed()) return;
           auto* root = gtk_widget_get_root(widget());
           auto* focus = root ? gtk_root_get_focus(root) : nullptr;
           if (!focus || (focus != widget() && !gtk_widget_is_ancestor(focus, widget()))) return;
           const std::string action = text(value, "action");
+          if (shortcut) {
+            static const std::set<std::string> allowed = {
+              "win.find", "win.find-next", "win.find-prev", "win.save-as",
+              "win.print", "win.bookmark-page", "win.location-search"};
+            if (allowed.contains(action)) gtk_widget_activate_action(widget(), action.c_str(), nullptr);
+            return;
+          }
           if (action == "vim.commands") { show_vim_commands(); return; }
           static const std::set<std::string> allowed = {
             "win.vim-find", "win.find-next", "win.find-prev", "win.location", "win.new-tab",

@@ -480,6 +480,26 @@ static void snapshot_surface(struct wlr_surface *surface, int x, int y, void *da
   }
   gboolean offloaded = state && outer && GDK_IS_WAYLAND_SURFACE(outer) &&
     gnosis_gtk_snapshot_push_browser_surface(s->snapshot, outer, &state->offload);
+  /* GTK aligns the subsurface destination, but cropping an odd logical
+   * inset at 150% still starts halfway between two source texels. Keep the
+   * native page raster on whole texels even for damage-only repaints.
+   * Leave video crops, popup surfaces and resize transforms alone. */
+  if (offloaded && partial && surface == s->host->active->toplevel->base->surface &&
+      geometry.width == gtk_widget_get_width(widget) && geometry.height == gtk_widget_get_height(widget) &&
+      source.x == 0 && source.y == 0) {
+    double scale = gdk_surface_get_scale(outer);
+    double left = round((safe.origin.x - px) * scale);
+    double top = round((safe.origin.y - py) * scale);
+    double width = safe.size.width * scale, height = safe.size.height * scale;
+    if (fabs(source.width - clip.size.width * scale) <= 0.501 &&
+        fabs(source.height - clip.size.height * scale) <= 0.501 &&
+        fabs(width - round(width)) < 0.001 && fabs(height - round(height)) < 0.001 &&
+        left >= 0 && top >= 0 && left + round(width) <= source.width && top + round(height) <= source.height)
+      /* Brave may reuse a larger allocation. Only the visible source
+       * constrains the crop, but GTK draws the entire texture. */
+      bounds = GRAPHENE_RECT_INIT(safe.origin.x - left / scale, safe.origin.y - top / scale,
+                                  gdk_texture_get_width(texture) / scale, gdk_texture_get_height(texture) / scale);
+  }
   gtk_snapshot_push_clip(s->snapshot, &safe);
   if (opaque && offloaded) {
     const GdkRGBA black = {0, 0, 0, 1};
@@ -966,10 +986,7 @@ static void button(GtkGestureClick *gesture, int count, double x, double y, Gnos
 static gboolean scroll(GtkEventControllerScroll *controller, double dx, double dy, GnosisCompositorView *self) {
   if (!self->server->seat) return FALSE;
   sync_modifiers(GTK_EVENT_CONTROLLER(controller), self);
-  if (gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(controller)) & GDK_CONTROL_MASK) {
-    if (dy) gtk_widget_activate_action(GTK_WIDGET(self),dy < 0 ? "win.zoom-in" : "win.zoom-out",NULL);
-    return TRUE;
-  }
+  // Brave dispatches a cancelable wheel event before applying default Ctrl+wheel zoom.
   guint32 time = gtk_event_controller_get_current_event_time(GTK_EVENT_CONTROLLER(controller));
   gboolean finger = gtk_event_controller_scroll_get_unit(controller) == GDK_SCROLL_UNIT_SURFACE;
   if (dy) {
@@ -1031,16 +1048,28 @@ gboolean gnosis_compositor_is_host_shortcut(guint value, GdkModifierType modifie
     return (modifiers & gtk_accelerator_get_default_mod_mask()) == GDK_CONTROL_MASK;
   if (value == GDK_KEY_F3) return TRUE;
   if (modifiers & GDK_SUPER_MASK) return TRUE;
-  if ((modifiers & GDK_ALT_MASK) && (value == GDK_KEY_Left || value == GDK_KEY_Right || value == GDK_KEY_Home)) return TRUE;
-  if (!(modifiers & GDK_CONTROL_MASK)) return FALSE;
+  modifiers &= gtk_accelerator_get_default_mod_mask();
+  if (modifiers == GDK_ALT_MASK)
+    return value == GDK_KEY_Left || value == GDK_KEY_Right || value == GDK_KEY_Home || value == GDK_KEY_d ||
+           value == GDK_KEY_KP_Left || value == GDK_KEY_KP_Right || value == GDK_KEY_KP_4 || value == GDK_KEY_KP_6;
+  if (modifiers == (GDK_CONTROL_MASK | GDK_ALT_MASK))
+    return value == GDK_KEY_d || value == GDK_KEY_r;
+  if (modifiers == (GDK_CONTROL_MASK | GDK_SHIFT_MASK)) {
+    switch (value) {
+      case GDK_KEY_t: case GDK_KEY_n: case GDK_KEY_Tab: case GDK_KEY_ISO_Left_Tab:
+      case GDK_KEY_Page_Up: case GDK_KEY_Page_Down: case GDK_KEY_Delete:
+      case GDK_KEY_r: case GDK_KEY_s: case GDK_KEY_i: case GDK_KEY_o:
+      case GDK_KEY_k: case GDK_KEY_m: case GDK_KEY_x: case GDK_KEY_y: case GDK_KEY_c: case GDK_KEY_a:
+        return TRUE;
+      default: return FALSE;
+    }
+  }
+  if (modifiers != GDK_CONTROL_MASK) return FALSE;
   switch (value) {
-    case GDK_KEY_c: case GDK_KEY_x: case GDK_KEY_v: case GDK_KEY_a:
-    case GDK_KEY_z: case GDK_KEY_y:
     case GDK_KEY_t: case GDK_KEY_n: case GDK_KEY_w: case GDK_KEY_l:
-    case GDK_KEY_f: case GDK_KEY_g: case GDK_KEY_r: case GDK_KEY_s: case GDK_KEY_p:
-    case GDK_KEY_h: case GDK_KEY_d: case GDK_KEY_o: case GDK_KEY_q:
+    case GDK_KEY_r: case GDK_KEY_h: case GDK_KEY_o: case GDK_KEY_q:
+    case GDK_KEY_comma: case GDK_KEY_u: case GDK_KEY_m:
     case GDK_KEY_Tab: case GDK_KEY_ISO_Left_Tab: case GDK_KEY_Page_Up: case GDK_KEY_Page_Down:
-    case GDK_KEY_plus: case GDK_KEY_minus: case GDK_KEY_equal: case GDK_KEY_0:
     case GDK_KEY_1: case GDK_KEY_2: case GDK_KEY_3: case GDK_KEY_4: case GDK_KEY_5:
     case GDK_KEY_6: case GDK_KEY_7: case GDK_KEY_8: case GDK_KEY_9:
       return TRUE;
@@ -1062,7 +1091,8 @@ static gboolean key_pressed(GtkEventControllerKey *controller, guint value, guin
   if (value != GDK_KEY_Escape) self->capture_inhibited = FALSE;
   if (gnosis_compositor_is_host_shortcut(value, modifiers)) return FALSE;
   key(controller, code, TRUE, self);
-  return !(modifiers & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SUPER_MASK));
+  // Forwarded keys must not also activate GTK accelerators.
+  return TRUE;
 }
 static void key_released(GtkEventControllerKey *controller, guint value, guint code, GdkModifierType modifiers, GnosisCompositorView *self) {
   if (self->vim_field && gnosis_compositor_vim_key(value, modifiers)) return;

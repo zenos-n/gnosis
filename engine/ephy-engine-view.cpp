@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "ephy-engine-view.h"
+#include "brave/compositor.h"
 #include "ephy-engine-scheme.h"
 #include "ephy-engine-extensions.h"
 #include "ephy-engine-certificate.hpp"
@@ -658,6 +659,16 @@ struct ViewData {
       }
     });
   }
+  void close() {
+    if (disposed) return;
+    cancel_external_uri();
+    disposed = true;
+    stop_extension_context_probe();
+    protocol->stop();
+    browser->detach_callbacks();
+    browser->shutdown();
+    browser->host = nullptr;
+  }
   ~ViewData() {
     cancel_external_uri();
     stop_extension_context_probe();
@@ -709,9 +720,8 @@ static void ephy_engine_web_view_class_init(EphyEngineViewClass* klass) {
   gtk_widget_class_set_layout_manager_type(widget_class, GTK_TYPE_BIN_LAYOUT);
   object_class->dispose = +[](GObject* object) {
     auto* d = data(EPHY_ENGINE_VIEW(object));
-    if (d && !d->disposed) {
-      d->cancel_external_uri();
-      d->disposed = true; d->stop_extension_context_probe(); d->protocol->stop(); d->browser->detach_callbacks(); d->browser->close(); d->browser->host = nullptr;
+    if (d) {
+      d->close();
       if (gtk_widget_get_parent(d->browser->widget())) gtk_widget_unparent(d->browser->widget());
     }
     G_OBJECT_CLASS(ephy_engine_web_view_parent_class)->dispose(object);
@@ -1257,10 +1267,26 @@ gboolean ephy_engine_web_view_check_close_finish(EphyEngineView* view, GAsyncRes
   if (prompted) *prompted = flags >= 0 && (flags & 2);
   return flags >= 0 && (flags & 1);
 }
+gboolean ephy_engine_web_view_commit_close(EphyEngineView* view) {
+  g_return_val_if_fail(EPHY_IS_ENGINE_VIEW(view), FALSE);
+  if (!ephy_engine_web_view_close_is_approved(view)) return FALSE;
+  // Pending tasks can retain a detached GTK widget; its document must end now.
+  data(view)->close();
+  return TRUE;
+}
 gboolean ephy_engine_web_view_close_is_approved(EphyEngineView* view) {
   g_return_val_if_fail(EPHY_IS_ENGINE_VIEW(view), FALSE);
   if (auto page = data(view)->browser->brave_page()) return page->close_is_approved();
   return TRUE;
+}
+gboolean ephy_engine_web_view_forward_shortcut(EphyEngineView* view, GtkEventControllerKey* controller) {
+  auto page = data(view)->browser->brave_page();
+  if (!page) return FALSE;
+  auto* root = gtk_widget_get_root(GTK_WIDGET(view));
+  auto* focus = root ? gtk_root_get_focus(root) : nullptr;
+  if (!focus || (focus != page->widget() &&
+      !(GNOSIS_IS_COMPOSITOR_VIEW(focus) && gtk_widget_is_ancestor(focus, page->widget())))) return FALSE;
+  return gtk_event_controller_key_forward(controller, focus);
 }
 gboolean ephy_engine_web_view_handle_vim_key(EphyEngineView* view, guint key, GdkModifierType modifiers) {
   if (auto page=data(view)->browser->brave_page()) return page->handle_vim_key(key,modifiers);

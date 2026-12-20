@@ -7,7 +7,8 @@
 #include <vector>
 static GtkWidget *host;
 static GtkWindow *window;
-static GtkWidget *tabs, *source_embed;
+static GtkWidget *tabs, *source_embed, *preferences;
+static AdwSwitchRow *switch_to_new_tab;
 static std::shared_ptr<GnosisBrave::Page> page;
 static gint64 started, changed;
 static int stage;
@@ -66,18 +67,22 @@ static void evaluate(const std::string& expression, bool check=false) {
 }
 static gboolean tick(gpointer) {
  auto now=g_get_monotonic_time();if(now-started>60*G_USEC_PER_SEC)fail("timeout");
- if(busy||page->session.empty()||page->loading||now-changed<500000)return G_SOURCE_CONTINUE;
+ if(busy||page->session.empty()||(page->loading&&!g_getenv("GNOSIS_CURSOR_LOADING"))||now-changed<500000)return G_SOURCE_CONTINUE;
  auto *dialog=adw_application_window_get_visible_dialog(ADW_APPLICATION_WINDOW(window));
  if(dialog&&ADW_IS_ALERT_DIALOG(dialog)&&strstr(adw_alert_dialog_get_heading(ADW_ALERT_DIALOG(dialog)),"Default Browser")) {
   adw_dialog_force_close(dialog);return G_SOURCE_CONTINUE;
  }
  if(stage==0) {
-  if(page->native_tab_id()<0)return G_SOURCE_CONTINUE;
+  if(page->native_tab_id()<0) {
+   if(g_getenv("GNOSIS_CURSOR_LOADING")&&now-started>5*G_USEC_PER_SEC)fail("loading page has no native tab identity");
+   return G_SOURCE_CONTINUE;
+  }
+  if(g_getenv("GNOSIS_CURSOR_LOADING")&&!page->loading)fail("fixture must still be loading");
   if(g_getenv("GNOSIS_SEED_PROFILE")) {
    page.reset();g_print("NATIVE_CURSOR_SEED_READY\n");
    g_action_group_activate_action(G_ACTION_GROUP(g_application_get_default()),"quit",nullptr);return G_SOURCE_REMOVE;
   }
-  evaluate("document.body.innerHTML='<input style=\"position:absolute;left:20px;top:20px;width:200px;height:40px\"><a href=\"/middle-opened\" style=\"position:absolute;left:20px;top:100px;width:200px;height:40px\"><span>Link</span></a>';document.body.style.height='10000px'");
+  evaluate("document.body.insertAdjacentHTML('beforeend','<input style=\"position:absolute;left:20px;top:20px;width:200px;height:40px\"><a href=\"/middle-opened\" style=\"position:absolute;left:20px;top:100px;width:200px;height:40px\"><span>Link</span></a>');document.body.style.height='10000px'");
  } else if(stage==1)motion(40,40);
  else if(stage==2) {
   auto *cursor=gtk_widget_get_cursor(host);const char *name=cursor?gdk_cursor_get_name(cursor):nullptr;
@@ -86,6 +91,9 @@ static gboolean tick(gpointer) {
  } else if(stage==3) {
   auto *cursor=gtk_widget_get_cursor(host);const char *name=cursor?gdk_cursor_get_name(cursor):nullptr;
   g_print("CURSOR_LINK name=%s\n",name?name:"custom");if(!name||strcmp(name,"pointer"))fail("link cursor was not forwarded");motion(400,200);
+  // Escape ends autoscroll but also stops a pending page load. Keep the
+  // loading regression alive and leave autoscroll to the regular probe.
+  if(g_getenv("GNOSIS_CURSOR_LOADING"))stage=9;
  } else if(stage==4) {
   auto *cursor=gtk_widget_get_cursor(host);before_scroll=cursor?GDK_CURSOR(g_object_ref(cursor)):nullptr;
   command("Input.dispatchMouseEvent",R"({"type":"mousePressed","x":400,"y":200,"button":"middle","buttons":4,"clickCount":1})");
@@ -103,25 +111,40 @@ static gboolean tick(gpointer) {
   command("Input.dispatchMouseEvent",R"({"type":"mousePressed","x":40,"y":120,"button":"middle","buttons":4,"clickCount":1})");
  } else if(stage==11||stage==17) {
   command("Input.dispatchMouseEvent",R"({"type":"mouseReleased","x":40,"y":120,"button":"middle","buttons":0,"clickCount":1})");
- } else if(stage==12||stage==18||stage==24) {
-  int expected=stage==12?1:stage==18?2:3;
+ } else if(stage==12||stage==18||stage==24||stage==30) {
+  int expected=stage==12?1:stage==18?2:stage==24?3:4;
+  if(g_getenv("GNOSIS_CURSOR_LOADING")&&!page->loading)fail("source finished loading before middle-click handoff");
   if(opened<expected||tab_count()<initial_tabs+expected)return G_SOURCE_CONTINUE;
   if(opened!=expected||tab_count()!=initial_tabs+expected)fail("link opened duplicate GTK tabs");
+  auto active=reinterpret_cast<GtkWidget*(*)(void*)>(dlsym(RTLD_DEFAULT,"ephy_window_get_active_embed"))(window);
+  bool foreground=adw_switch_row_get_active(switch_to_new_tab);
+  if((active!=source_embed)!=foreground)fail("new-tab selection ignored the preference");
   reinterpret_cast<void(*)(void*,int)>(dlsym(RTLD_DEFAULT,"ephy_tab_view_select_nth_page"))(tabs,tab_count()-1);
- } else if(stage==13||stage==19||stage==25) {
+ } else if(stage==13||stage==19||stage==25||stage==31) {
   auto embed=reinterpret_cast<void*(*)(void*)>(dlsym(RTLD_DEFAULT,"ephy_window_get_active_embed"));
   auto getview=reinterpret_cast<void*(*)(void*)>(dlsym(RTLD_DEFAULT,"ephy_embed_get_web_view"));
   auto getpage=reinterpret_cast<std::shared_ptr<GnosisBrave::Page>(*)(void*)>(dlsym(RTLD_DEFAULT,"_Z27ephy_engine_view_brave_pageP15_EphyEngineView"));
   auto child=getpage(getview(embed(window)));
   if(!child||child==page||child->loading||!child->uri.ends_with("/middle-opened"))return G_SOURCE_CONTINUE;
   reinterpret_cast<bool(*)(void*,void*)>(dlsym(RTLD_DEFAULT,"ephy_tab_view_select_page"))(tabs,source_embed);
- } else if(stage==14||stage==20||stage==26) evaluate("scrollY===0 && location.pathname!=='/middle-opened'",true);
- else if(stage==15) evaluate("document.querySelector('a').rel='noopener';document.querySelector('a').target='_blank'");
- else if(stage==21) evaluate("document.querySelector('a').rel='opener'");
- else if(stage==22) command("Input.dispatchMouseEvent",R"({"type":"mousePressed","x":40,"y":120,"button":"left","buttons":1,"clickCount":1})");
- else if(stage==23) command("Input.dispatchMouseEvent",R"({"type":"mouseReleased","x":40,"y":120,"button":"left","buttons":0,"clickCount":1})");
+ } else if(stage==14||stage==20||stage==26||stage==32) evaluate("scrollY===0 && location.pathname!=='/middle-opened'",true);
+ else if(stage==15) { adw_switch_row_set_active(switch_to_new_tab,TRUE); evaluate("document.querySelector('a').rel='noopener';document.querySelector('a').target='_blank'"); }
+ else if(stage==21) {
+  adw_switch_row_set_active(switch_to_new_tab,FALSE);
+  evaluate("document.querySelector('a').rel='noopener'");
+ }
+ else if(stage==27) {
+  adw_switch_row_set_active(switch_to_new_tab,TRUE);
+  evaluate("document.querySelector('a').rel='opener'");
+ }
+ else if(stage==28) command("Input.dispatchMouseEvent",R"({"type":"mousePressed","x":40,"y":120,"button":"left","buttons":1,"clickCount":1})");
+ else if(stage==29) command("Input.dispatchMouseEvent",R"({"type":"mouseReleased","x":40,"y":120,"button":"left","buttons":0,"clickCount":1})");
+ else if(stage==22) command("Input.dispatchMouseEvent",R"({"type":"mousePressed","x":40,"y":120,"button":"middle","buttons":4,"clickCount":1})");
+ else if(stage==23) command("Input.dispatchMouseEvent",R"({"type":"mouseReleased","x":40,"y":120,"button":"middle","buttons":0,"clickCount":1})");
  else {
-  page.reset();g_print("NATIVE_CURSOR_PASS textbox/link/autoscroll GTK cursors, actual scrolling, middle-click links, noopener and target=_blank GTK tabs\n");
+  page.reset();g_clear_object(&preferences);
+  if(g_getenv("GNOSIS_CURSOR_LOADING"))g_print("NATIVE_CURSOR_PASS middle-click, noopener and target=_blank GTK tabs and live foreground/background preference while source is still loading\n");
+  else g_print("NATIVE_CURSOR_PASS textbox/link/autoscroll GTK cursors, actual scrolling, middle-click links, noopener and target=_blank GTK tabs, live foreground/background preference\n");
   g_action_group_activate_action(G_ACTION_GROUP(g_application_get_default()),"quit",nullptr);return G_SOURCE_REMOVE;
  }
  ++stage;changed=now;return G_SOURCE_CONTINUE;
@@ -133,8 +156,13 @@ static gboolean start(gpointer) {
  auto getview=reinterpret_cast<GtkWidget*(*)(void*)>(dlsym(RTLD_DEFAULT,"ephy_embed_get_web_view"));
  auto getpage=reinterpret_cast<std::shared_ptr<GnosisBrave::Page>(*)(void*)>(dlsym(RTLD_DEFAULT,"_Z27ephy_engine_view_brave_pageP15_EphyEngineView"));
  if(!embed(window))return G_SOURCE_CONTINUE;source_embed=GTK_WIDGET(embed(window));auto *view=getview(source_embed);host=find(view);if(!host)return G_SOURCE_CONTINUE;
+ auto prefs_type=reinterpret_cast<GType(*)()>(dlsym(RTLD_DEFAULT,"prefs_general_page_get_type"))();
+ preferences=GTK_WIDGET(g_object_ref_sink(g_object_new(prefs_type,nullptr)));
+ switch_to_new_tab=ADW_SWITCH_ROW(gtk_widget_get_template_child(preferences,prefs_type,"enable_switch_to_new_tab"));
+ if(!ADW_IS_SWITCH_ROW(switch_to_new_tab)||adw_switch_row_get_active(switch_to_new_tab))fail("new tabs must default to background");
  tabs=reinterpret_cast<GtkWidget*(*)(void*)>(dlsym(RTLD_DEFAULT,"ephy_window_get_tab_view"))(window);initial_tabs=tab_count();
  page=getpage(view);if(!page)return G_SOURCE_CONTINUE;
+ auto popup=page->create_popup;page->create_popup=[popup](const std::string& uri){if(uri!="about:blank"&&!uri.ends_with("/middle-opened"))fail("unexpected popup URL");++opened;return popup?popup(uri):nullptr;};
  auto open=page->open_uri;page->open_uri=[open](const std::string& uri){if(!uri.ends_with("/middle-opened"))fail("unexpected link URL");++opened;return open&&open(uri);};
  started=changed=g_get_monotonic_time();g_timeout_add(150,tick,nullptr);return G_SOURCE_REMOVE;
 }

@@ -13,7 +13,7 @@ static GDBusConnection *bus;
 static bool busy;
 static unsigned stage;
 static gint64 started, scale_changed;
-static const double scales[] = {1, 5.0 / 3, 2, 1.25, 1};
+static const double scales[] = {1, 1.5, 5.0 / 3, 2, 1.25, 1};
 static void fail(const char *message) { g_printerr("FRACTIONAL_SCALE_FAIL %s\n", message); _exit(77); }
 static GtkWidget *find_content(GtkWidget *widget) {
   if (!strcmp(G_OBJECT_TYPE_NAME(widget), "GnosisCompositorView")) return widget;

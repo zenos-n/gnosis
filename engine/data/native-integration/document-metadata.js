@@ -8,6 +8,28 @@
         addEventListener(type, event => {
             if (event.isTrusted) send(JSON.stringify({kind:'activity'}));
         }, {capture:true});
+    // Register during capture so existing window handlers run before this
+    // fallback, even when the site installed them after document startup.
+    // Zoom and editing already have cancelable defaults in Chromium.
+    const shortcuts = new Map([
+        ['f', 'win.find'], ['g', 'win.find-next'], ['shift+g', 'win.find-prev'],
+        ['s', 'win.save-as'], ['p', 'win.print'], ['d', 'win.bookmark-page'],
+        ['k', 'win.location-search']
+    ]);
+    const fallback = event => {
+        if (!event.isTrusted || event.defaultPrevented || !event.cancelable ||
+            !event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+        const action = shortcuts.get((event.shiftKey ? 'shift+' : '') + event.key.toLowerCase());
+        if (!action) return;
+        event.preventDefault();
+        send(JSON.stringify({kind:'shortcut', action}));
+    };
+    addEventListener('keydown', event => {
+        if (!event.isTrusted || !event.ctrlKey) return;
+        // A previous event may have stopped propagation before reaching window.
+        removeEventListener('keydown', fallback);
+        addEventListener('keydown', fallback, {once:true});
+    }, {capture:true});
     if (window !== top) return;
     let previous = '', timer = 0;
     const update = () => {

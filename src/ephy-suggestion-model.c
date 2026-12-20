@@ -26,6 +26,7 @@
 #include "dzl-fuzzy-mutable-index.h"
 #include "ephy-about-handler.h"
 #include "ephy-embed-shell.h"
+#include "ephy-embed-utils.h"
 #include "ephy-prefs.h"
 #include "ephy-search-engine-manager.h"
 #include "ephy-settings.h"
@@ -741,7 +742,7 @@ ephy_suggestion_model_query_async (EphySuggestionModel *self,
   g_task_set_task_data (task, data, (GDestroyNotify)query_data_free);
 
   if (data->scope == QUERY_SCOPE_ALL || data->scope == QUERY_SCOPE_SUGGESTIONS) {
-    gboolean is_possible_url = FALSE;
+    gboolean is_possible_url = ephy_embed_utils_address_has_browser_scheme (query + strspn (query, " \t\r\n"));
 
     if (!strstr (query, " ") && strstr (query, "."))
       is_possible_url = TRUE;
