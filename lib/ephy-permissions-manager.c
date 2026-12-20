@@ -228,8 +228,9 @@ ephy_permissions_manager_set_permission (EphyPermissionsManager *manager,
   g_assert (ephy_permission_is_stored_by_permissions_manager (type));
   if (manager->session && native_permission_kind (type, &kind)) {
     ephy_permissions_manager_prepare_session (manager);
-    ephy_engine_session_set_permission (manager->session, kind, origin, NULL, (EphyEnginePermissionState)permission);
-    return;
+    if (!ephy_engine_session_set_permission (manager->session, kind, origin, NULL, (EphyEnginePermissionState)permission) ||
+        ephy_engine_session_is_ephemeral (manager->session))
+      return;
   }
   settings = ephy_permissions_manager_get_settings_for_origin (manager, origin);
   if (settings)

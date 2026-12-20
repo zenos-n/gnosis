@@ -289,8 +289,8 @@ struct Request : std::enable_shared_from_this<Request> {
     if (!valid()) return;
     if (!navigation_signal) {
       navigation_epoch = ephy_engine_web_view_get_document_epoch(EPHY_ENGINE_VIEW(view));
-      navigation_signal = g_signal_connect(view, "load-changed", G_CALLBACK(+[](EphyWebView*, WebKitLoadEvent event, gpointer data) {
-        if (event == WEBKIT_LOAD_FINISHED) static_cast<Request*>(data)->navigation_finished = true;
+      navigation_signal = g_signal_connect(view, "load-changed", G_CALLBACK(+[](EphyWebView*, EphyEngineLoadEvent event, gpointer data) {
+        if (event == EPHY_ENGINE_LOAD_FINISHED) static_cast<Request*>(data)->navigation_finished = true;
       }), this);
     }
     auto page = ephy_engine_view_brave_page(EPHY_ENGINE_VIEW(view));
@@ -538,8 +538,8 @@ void execute(GDBusMethodInvocation* invocation, const std::string& name, JsonObj
       request->script(params, [request, screenshot](JsonObject* info) {
         if (!screenshot) { request->success(info); return; }
         struct Snapshot { std::shared_ptr<Request> request; std::string text; };
-        ephy_engine_web_view_get_snapshot(EPHY_ENGINE_VIEW(request->view), WEBKIT_SNAPSHOT_REGION_VISIBLE,
-          WEBKIT_SNAPSHOT_OPTIONS_NONE, request->cancel, +[](GObject* source, GAsyncResult* result, gpointer data) {
+        ephy_engine_web_view_get_snapshot(EPHY_ENGINE_VIEW(request->view), EPHY_ENGINE_SNAPSHOT_REGION_VISIBLE,
+          EPHY_ENGINE_SNAPSHOT_OPTIONS_NONE, request->cancel, +[](GObject* source, GAsyncResult* result, gpointer data) {
             std::unique_ptr<Snapshot> snapshot(static_cast<Snapshot*>(data));
             auto request = snapshot->request;
             g_autoptr(GError) error = nullptr;
@@ -596,7 +596,7 @@ void execute(GDBusMethodInvocation* invocation, const std::string& name, JsonObj
 
 void gnosis_mcp_start(GApplication* app) {
   auto shell_mode = ephy_embed_shell_get_mode(EPHY_EMBED_SHELL(app));
-  if (!GnosisBrave::enabled() || shell_mode == EPHY_EMBED_SHELL_MODE_INCOGNITO || shell_mode == EPHY_EMBED_SHELL_MODE_APPLICATION) return;
+  if (shell_mode == EPHY_EMBED_SHELL_MODE_INCOGNITO || shell_mode == EPHY_EMBED_SHELL_MODE_APPLICATION) return;
   connection = g_application_get_dbus_connection(app);
   if (!connection) return;
   application = app;

@@ -20,11 +20,6 @@ G_END_DECLS
 #ifdef __cplusplus
 #include <functional>
 class Extensions;
-/* UI-thread service, normal profile only. Catalog and context are retained. */
-void ephy_engine_extensions_initialize(JsonArray *owned, CefRefPtr<CefRequestContext>,
-                                       std::function<void(JsonArray *)> changed, Extensions *store);
 void ephy_engine_extensions_initialize_brave(Extensions *store);
 void ephy_engine_extensions_close();
-bool ephy_engine_extensions_is_closed();
-void ephy_engine_extensions_shutdown();
 #endif

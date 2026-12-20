@@ -29,7 +29,7 @@ let
     version = brave.version;
     dontUnpack = true;
     nativeBuildInputs = [ pkgs.pkg-config ];
-    buildInputs = [ pkgs.glib pkgs.json-glib pkgs.dbus ];
+    buildInputs = [ pkgs.glib pkgs.json-glib pkgs.dbus pkgs.openssl ];
     doCheck = true;
     checkPhase = ''
       $CC -Wall -Wextra ${../tests/brave-portal-parent-test.c} -I${./.} \
@@ -49,7 +49,7 @@ let
       cp ${./native-content-color.inc} native-content-color.inc
       cp ${./content-color-layout.h} content-color-layout.h
       $CC -shared -fPIC -O2 -Wall -Wextra ${./native-install-ui.c} ${./native-notifications.c} -I. \
-        $(pkg-config --cflags --libs glib-2.0 json-glib-1.0 dbus-1) -ldl -o native-install-ui.so
+        $(pkg-config --cflags --libs glib-2.0 json-glib-1.0 dbus-1 libcrypto) -ldl -o native-install-ui.so
     '';
     installPhase = "install -Dm755 native-install-ui.so $out/lib/native-install-ui.so";
   };

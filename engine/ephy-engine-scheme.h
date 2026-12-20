@@ -16,9 +16,5 @@ void ephy_engine_uri_scheme_fetch_async(EphyEngineView*,const char*,gboolean,GCa
 GBytes *ephy_engine_uri_scheme_fetch_finish(GAsyncResult*,char**,GError**);
 G_END_DECLS
 #ifdef __cplusplus
-#include "include/cef_scheme.h"
-#include "include/cef_request_context.h"
-void ephy_engine_register_schemes(CefRawPtr<CefSchemeRegistrar>);
-void ephy_engine_install_scheme_handlers(CefRefPtr<CefRequestContext> context = nullptr);
 void ephy_engine_clear_scheme_handlers();
 #endif

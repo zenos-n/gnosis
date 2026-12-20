@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "ephy-engine-origin.h"
-#include "include/cef_parser.h"
 #include <string>
 
 struct _EphyEngineOrigin {
@@ -14,20 +13,23 @@ EphyEngineOrigin *ephy_engine_origin_new_for_uri(const char *uri) {
   // Blob and filesystem documents inherit the embedded URL's origin.
   if (g_ascii_strncasecmp(uri, "blob:", 5) == 0) url.erase(0, 5);
   else if (g_ascii_strncasecmp(uri, "filesystem:", 11) == 0) url.erase(0, 11);
-  CefURLParts parts;
-  if (!CefParseURL(url, parts)) return nullptr;
-  auto serialized = CefString(&parts.origin).ToString();
-  auto host = CefString(&parts.host).ToString();
-  // Opaque/local origins must never share a persistent permission record.
-  if (serialized.empty() || host.empty() || CefString(&parts.scheme).ToString() == "file") return nullptr;
+  g_autoptr(GUri) parsed = g_uri_parse(url.c_str(), G_URI_FLAGS_ENCODED, nullptr);
+  if (!parsed || !g_uri_get_host(parsed) || !*g_uri_get_host(parsed)) return nullptr;
+  std::string scheme = g_uri_get_scheme(parsed);
+  if (scheme != "https" && scheme != "http" && scheme != "ws" && scheme != "wss" && scheme != "ftp")
+    return nullptr;
+  g_autofree char *host = g_ascii_strdown(g_uri_get_host(parsed), -1);
+  int port = g_uri_get_port(parsed);
+  if ((port == 443 && (scheme == "https" || scheme == "wss")) ||
+      (port == 80 && (scheme == "http" || scheme == "ws")) ||
+      (port == 21 && scheme == "ftp")) port = -1;
+  g_autofree char *serialized = g_uri_join(G_URI_FLAGS_NONE, scheme.c_str(), nullptr, host, port, "", nullptr, nullptr);
   auto *origin = new EphyEngineOrigin;
   g_atomic_ref_count_init(&origin->refs);
-  origin->scheme = CefString(&parts.scheme).ToString();
+  origin->scheme = scheme;
   origin->host = host;
   origin->serialized = serialized;
-  if (origin->serialized.back() == '/') origin->serialized.pop_back();
-  auto port = CefString(&parts.port).ToString();
-  origin->port = port.empty() ? 0 : static_cast<guint16>(std::stoul(port));
+  origin->port = port < 0 ? 0 : port;
   return origin;
 }
 EphyEngineOrigin *ephy_engine_origin_new(const char *scheme, const char *host, guint16 port) {

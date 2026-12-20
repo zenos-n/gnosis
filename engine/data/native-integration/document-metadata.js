@@ -4,6 +4,14 @@
 (() => {
     const send = globalThis.__gnosisDocumentMetadata;
     if (typeof send !== 'function') return;
+    if (window === top) {
+        const updateMedia = () => {
+            const playing = [...document.querySelectorAll('audio,video')].some(media => !media.paused && !media.ended);
+            send(JSON.stringify({kind:'media', playing}));
+        };
+        for (const type of ['playing', 'pause', 'ended', 'emptied'])
+            document.addEventListener(type, updateMedia, true);
+    }
     for (const type of ['pointerdown', 'keydown', 'input'])
         addEventListener(type, event => {
             if (event.isTrusted) send(JSON.stringify({kind:'activity'}));

@@ -26,7 +26,7 @@
 
 #include <glib/gi18n.h>
 #include <gtk/gtk.h>
-#include <webkit/webkit.h>
+#include <gtk/gtk.h>
 
 #include "ephy-embed-shell.h"
 #include "ephy-history-service.h"
@@ -49,65 +49,40 @@ enum {
   TYPE_COLUMN,
   ACTIVE_COLUMN,
   NAME_COLUMN,
-  DATA_COLUMN,
   SENSITIVE_COLUMN,
   COOKIE_DOMAIN_COLUMN
 };
 
 G_DEFINE_FINAL_TYPE (ClearDataView, clear_data_view, EPHY_TYPE_DATA_VIEW)
 
-#define PERSISTENT_DATA_TYPES WEBKIT_WEBSITE_DATA_OFFLINE_APPLICATION_CACHE | \
-        WEBKIT_WEBSITE_DATA_LOCAL_STORAGE | \
-        WEBKIT_WEBSITE_DATA_INDEXEDDB_DATABASES | \
-        WEBKIT_WEBSITE_DATA_HSTS_CACHE | \
-        WEBKIT_WEBSITE_DATA_ITP | \
-        WEBKIT_WEBSITE_DATA_DEVICE_ID_HASH_SALT | \
-        WEBKIT_WEBSITE_DATA_SERVICE_WORKER_REGISTRATIONS | \
-        WEBKIT_WEBSITE_DATA_DOM_CACHE
-
-/* Non-persistent data types are not managed by this dialog:
- *
- * WEBKIT_WEBSITE_DATA_MEMORY_CACHE
- * WEBKIT_WEBSITE_DATA_SESSION_STORAGE
- */
-
 typedef struct {
   guint id;
-  WebKitWebsiteDataTypes type;
+  guint type;
   const char *name;
 } DataEntry;
 
-static const DataEntry data_entries[] = {
-  { 0x001, WEBKIT_WEBSITE_DATA_COOKIES, N_("Cookies") },
-  { 0x002, WEBKIT_WEBSITE_DATA_DISK_CACHE, N_("HTTP cache (all websites)") },
-  { 0x004, WEBKIT_WEBSITE_DATA_LOCAL_STORAGE, N_("Local storage data") },
-  { 0x008, WEBKIT_WEBSITE_DATA_OFFLINE_APPLICATION_CACHE, N_("Offline web application cache") },
-  { 0x010, WEBKIT_WEBSITE_DATA_INDEXEDDB_DATABASES, N_("IndexedDB databases") },
-  { 0x020, WEBKIT_WEBSITE_DATA_HSTS_CACHE, N_("HSTS policies cache") },
-  { 0x040, WEBKIT_WEBSITE_DATA_ITP, N_("Intelligent Tracking Prevention data") },
-  { 0x080, WEBKIT_WEBSITE_DATA_DEVICE_ID_HASH_SALT, N_("MediaDevices device IDs") },
-  { 0x100, WEBKIT_WEBSITE_DATA_SERVICE_WORKER_REGISTRATIONS, N_("ServiceWorker registrations") },
-  { 0x200, WEBKIT_WEBSITE_DATA_DOM_CACHE, N_("CacheStorage data") }
+enum {
+  DATA_COOKIES = 1, DATA_DISK_CACHE = 2, DATA_LOCAL_STORAGE = 4,
+  DATA_INDEXEDDB_DATABASES = 0x10, DATA_SERVICE_WORKER_REGISTRATIONS = 0x100,
+  DATA_DOM_CACHE = 0x200
 };
 
-static WebKitWebsiteDataManager *
-get_website_data_manager (void)
-{
-  return ephy_embed_shell_get_website_data_manager (ephy_embed_shell_get_default ());
-}
+static const DataEntry data_entries[] = {
+  { 0x001, DATA_COOKIES, N_("Cookies") },
+  { 0x002, DATA_DISK_CACHE, N_("HTTP cache (all websites)") },
+  { 0x004, DATA_LOCAL_STORAGE, N_("Local storage data") },
+  { 0x010, DATA_INDEXEDDB_DATABASES, N_("IndexedDB databases") },
+  { 0x100, DATA_SERVICE_WORKER_REGISTRATIONS, N_("ServiceWorker registrations") },
+  { 0x200, DATA_DOM_CACHE, N_("CacheStorage data") }
+};
 
-static gboolean
-uses_brave (void)
-{
-  return ephy_engine_session_uses_brave (ephy_embed_shell_get_network_session (ephy_embed_shell_get_default ()));
-}
 
 G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 static gboolean any_item_checked (ClearDataView *self);
 
 static gboolean
 find_data_type (ClearDataView          *view,
-                WebKitWebsiteDataTypes type,
+                guint type,
                 GtkTreeIter           *iter)
 {
   if (!gtk_tree_model_get_iter_first (view->treestore, iter))
@@ -123,8 +98,7 @@ find_data_type (ClearDataView          *view,
 }
 
 static void
-populate_website_data (ClearDataView *clear_data_view,
-                       GList         *data_list)
+populate_website_data (ClearDataView *clear_data_view)
 {
   GtkTreeStore *treestore;
   int active_items;
@@ -137,26 +111,16 @@ populate_website_data (ClearDataView *clear_data_view,
   treestore = GTK_TREE_STORE (clear_data_view->treestore);
   for (guint i = 0; i < G_N_ELEMENTS (data_entries); i++) {
     GtkTreeIter parent_iter;
-    gboolean is_cache = data_entries[i].type == WEBKIT_WEBSITE_DATA_DISK_CACHE;
-    gboolean native = uses_brave ();
-    gboolean empty = !is_cache && !native;
+    gboolean is_cache = data_entries[i].type == DATA_DISK_CACHE;
     const char *native_name = NULL;
-
-    if (native) {
-      switch (data_entries[i].type) {
-        case WEBKIT_WEBSITE_DATA_LOCAL_STORAGE: native_name = _("Local storage (all websites)"); break;
-        case WEBKIT_WEBSITE_DATA_INDEXEDDB_DATABASES: native_name = _("IndexedDB databases (all websites)"); break;
-        case WEBKIT_WEBSITE_DATA_SERVICE_WORKER_REGISTRATIONS: native_name = _("Service workers (all websites)"); break;
-        case WEBKIT_WEBSITE_DATA_DOM_CACHE: native_name = _("CacheStorage (all websites)"); break;
+    switch (data_entries[i].type) {
+        case DATA_LOCAL_STORAGE: native_name = _("Local storage (all websites)"); break;
+        case DATA_INDEXEDDB_DATABASES: native_name = _("IndexedDB databases (all websites)"); break;
+        case DATA_SERVICE_WORKER_REGISTRATIONS: native_name = _("Service workers (all websites)"); break;
+        case DATA_DOM_CACHE: native_name = _("CacheStorage (all websites)"); break;
         default: break;
       }
-    }
-    if (native && !(data_entries[i].type & (WEBKIT_WEBSITE_DATA_COOKIES | WEBKIT_WEBSITE_DATA_DISK_CACHE |
-        WEBKIT_WEBSITE_DATA_LOCAL_STORAGE | WEBKIT_WEBSITE_DATA_INDEXEDDB_DATABASES |
-        WEBKIT_WEBSITE_DATA_SERVICE_WORKER_REGISTRATIONS | WEBKIT_WEBSITE_DATA_DOM_CACHE)))
-      continue;
-
-    if (data_entries[i].type == WEBKIT_WEBSITE_DATA_COOKIES)
+    if (data_entries[i].type == DATA_COOKIES)
       continue;
     if (find_data_type (clear_data_view, data_entries[i].type, &parent_iter)) {
       if (is_cache)
@@ -167,27 +131,8 @@ populate_website_data (ClearDataView *clear_data_view,
                                        TYPE_COLUMN, data_entries[i].type,
                                        ACTIVE_COLUMN, active_items & data_entries[i].id,
                                        NAME_COLUMN, native_name ? native_name : _(data_entries[i].name),
-                                       DATA_COLUMN, NULL,
                                        SENSITIVE_COLUMN, TRUE,
                                        -1);
-    for (GList *l = data_list; !is_cache && l && l->data; l = g_list_next (l)) {
-      WebKitWebsiteData *data = (WebKitWebsiteData *)l->data;
-
-      if (!(webkit_website_data_get_types (data) & data_entries[i].type))
-        continue;
-
-      gtk_tree_store_insert_with_values (treestore, NULL, &parent_iter, -1,
-                                         TYPE_COLUMN, data_entries[i].type,
-                                         ACTIVE_COLUMN, active_items & data_entries[i].id,
-                                         NAME_COLUMN, webkit_website_data_get_name (data),
-                                         DATA_COLUMN, data,
-                                         SENSITIVE_COLUMN, TRUE,
-                                         -1);
-      empty = FALSE;
-    }
-
-    if (empty)
-      gtk_tree_store_remove (treestore, &parent_iter);
   }
 
   gtk_tree_model_filter_refilter (clear_data_view->treemodelfilter);
@@ -231,11 +176,11 @@ cookies_fetched_cb (EphyEngineSession *session,
     g_autoptr (GHashTable) domains = g_hash_table_new (g_str_hash, g_str_equal);
     gboolean active = g_settings_get_int (EPHY_SETTINGS_MAIN, EPHY_PREFS_ACTIVE_CLEAR_DATA_ITEMS) & 0x001;
 
-    if (find_data_type (view, WEBKIT_WEBSITE_DATA_COOKIES, &parent))
+    if (find_data_type (view, DATA_COOKIES, &parent))
       gtk_tree_store_remove (store, &parent);
     if (cookies)
       gtk_tree_store_insert_with_values (store, &parent, NULL, 0,
-                                         TYPE_COLUMN, WEBKIT_WEBSITE_DATA_COOKIES,
+                                         TYPE_COLUMN, DATA_COOKIES,
                                          ACTIVE_COLUMN, active, NAME_COLUMN, _("Cookies"),
                                          SENSITIVE_COLUMN, TRUE, -1);
     for (GList *l = cookies; l; l = l->next) {
@@ -244,7 +189,7 @@ cookies_fetched_cb (EphyEngineSession *session,
       if (!g_hash_table_add (domains, (gpointer)domain))
         continue;
       gtk_tree_store_insert_with_values (store, NULL, &parent, -1,
-                                         TYPE_COLUMN, WEBKIT_WEBSITE_DATA_COOKIES,
+                                         TYPE_COLUMN, DATA_COOKIES,
                                          ACTIVE_COLUMN, active, NAME_COLUMN, domain,
                                          COOKIE_DOMAIN_COLUMN, domain,
                                          SENSITIVE_COLUMN, TRUE, -1);
@@ -268,28 +213,6 @@ fetch_cookies (ClearDataView *view)
                                    NULL, view->cancellable, (GAsyncReadyCallback)cookies_fetched_cb, weak_view_new (view));
 }
 
-static void
-website_data_fetched_cb (WebKitWebsiteDataManager *manager,
-                         GAsyncResult             *result,
-                         GWeakRef                 *weak)
-{
-  g_autoptr (ClearDataView) clear_data_view = weak_view_take (weak);
-  GError *error = NULL;
-  GList *data_list = webkit_website_data_manager_fetch_finish (manager, result, &error);
-
-  if (!clear_data_view || g_cancellable_is_cancelled (clear_data_view->cancellable)) {
-    g_clear_error (&error);
-    g_list_free_full (data_list, (GDestroyNotify)webkit_website_data_unref);
-    return;
-  }
-  populate_website_data (clear_data_view, data_list);
-  g_list_free_full (data_list, (GDestroyNotify)webkit_website_data_unref);
-  if (error) {
-    adw_toast_overlay_add_toast (ephy_data_view_get_toast_overlay (EPHY_DATA_VIEW (clear_data_view)),
-                                 adw_toast_new (_("Could not load website data")));
-    g_error_free (error);
-  }
-}
 
 typedef struct {
   GWeakRef view;
@@ -320,11 +243,8 @@ clear_operation_done (ClearOperation *operation,
       adw_toast_overlay_add_toast (ephy_data_view_get_toast_overlay (EPHY_DATA_VIEW (view)), toast);
       ephy_data_view_set_is_loading (EPHY_DATA_VIEW (view), operation->reload_sites);
       ephy_data_view_set_can_clear (EPHY_DATA_VIEW (view), !operation->reload_sites && any_item_checked (view));
-      if (operation->reload_sites && uses_brave ())
-        populate_website_data (view, NULL);
-      else if (operation->reload_sites)
-        webkit_website_data_manager_fetch (get_website_data_manager (), PERSISTENT_DATA_TYPES,
-                                           view->cancellable, (GAsyncReadyCallback)website_data_fetched_cb, weak_view_new (view));
+      if (operation->reload_sites)
+        populate_website_data (view);
       if (operation->reload_cookies)
         fetch_cookies (view);
     }
@@ -366,26 +286,6 @@ native_storage_cleared_cb (EphyEngineSession *session,
   clear_operation_done (operation, error);
 }
 
-static void
-website_data_cleared_cb (WebKitWebsiteDataManager *manager,
-                         GAsyncResult             *result,
-                         ClearOperation           *operation)
-{
-  GError *error = NULL;
-  webkit_website_data_manager_clear_finish (manager, result, &error);
-  clear_operation_done (operation, error);
-}
-
-static void
-website_data_removed_cb (WebKitWebsiteDataManager *manager,
-                         GAsyncResult             *result,
-                         ClearOperation           *operation)
-{
-  GError *error = NULL;
-  webkit_website_data_manager_remove_finish (manager, result, &error);
-  clear_operation_done (operation, error);
-}
-
 static gboolean
 all_children_visible (GtkTreeModel       *model,
                       GtkTreeIter        *child_iter,
@@ -401,10 +301,8 @@ static void
 on_clear_button_clicked (ClearDataView *clear_data_view)
 {
   GtkTreeIter top_iter;
-  WebKitWebsiteDataTypes types_to_clear = 0;
-  GList *data_to_remove = NULL;
+  guint types_to_clear = 0;
   GList *cookie_domains = NULL;
-  WebKitWebsiteDataTypes types_to_remove = 0;
   ClearOperation *operation;
 
   if (!gtk_tree_model_get_iter_first (clear_data_view->treestore, &top_iter))
@@ -426,60 +324,51 @@ on_clear_button_clicked (ClearDataView *clear_data_view)
     if (active && all_children_visible (clear_data_view->treestore, &top_iter, clear_data_view->treemodelfilter)) {
       types_to_clear |= type;
     } else if (gtk_tree_model_iter_children (clear_data_view->treestore, &child_iter, &top_iter)) {
-      gboolean empty = TRUE;
 
       do {
-        WebKitWebsiteData *data = NULL;
         char *domain = NULL;
         GtkTreeIter filter_iter;
 
         if (gtk_tree_model_filter_convert_child_iter_to_iter (clear_data_view->treemodelfilter, &filter_iter, &child_iter)) {
           gtk_tree_model_get (clear_data_view->treestore, &child_iter,
                               ACTIVE_COLUMN, &active,
-                              DATA_COLUMN, &data,
                               COOKIE_DOMAIN_COLUMN, &domain,
                               -1);
 
           if (active) {
-            if (type == WEBKIT_WEBSITE_DATA_COOKIES)
+            if (type == DATA_COOKIES)
               cookie_domains = g_list_prepend (cookie_domains, g_steal_pointer (&domain));
-            else
-              data_to_remove = g_list_prepend (data_to_remove, data);
-            empty = FALSE;
-          } else if (data)
-            webkit_website_data_unref (data);
+          }
           g_free (domain);
         }
       } while (gtk_tree_model_iter_next (clear_data_view->treestore, &child_iter));
 
-      if (!empty && type != WEBKIT_WEBSITE_DATA_COOKIES)
-        types_to_remove |= type;
     }
   } while (gtk_tree_model_iter_next (clear_data_view->treestore, &top_iter));
 
-  if (!types_to_clear && !types_to_remove && !cookie_domains)
+  if (!types_to_clear && !cookie_domains)
     return;
 
   operation = g_new0 (ClearOperation, 1);
   g_weak_ref_init (&operation->view, clear_data_view);
   operation->pending = 1;
-  operation->reload_sites = (types_to_clear & ~(WEBKIT_WEBSITE_DATA_DISK_CACHE | WEBKIT_WEBSITE_DATA_COOKIES)) || types_to_remove;
-  operation->reload_cookies = (types_to_clear & WEBKIT_WEBSITE_DATA_COOKIES) || cookie_domains;
+  operation->reload_sites = (types_to_clear & ~(DATA_DISK_CACHE | DATA_COOKIES));
+  operation->reload_cookies = (types_to_clear & DATA_COOKIES) || cookie_domains;
   clear_data_view->clearing = TRUE;
   ephy_data_view_set_can_clear (EPHY_DATA_VIEW (clear_data_view), FALSE);
   ephy_data_view_set_is_loading (EPHY_DATA_VIEW (clear_data_view), TRUE);
 
-  if (types_to_clear & WEBKIT_WEBSITE_DATA_DISK_CACHE) {
+  if (types_to_clear & DATA_DISK_CACHE) {
     operation->pending++;
     ephy_engine_session_clear_cache (ephy_embed_shell_get_network_session (ephy_embed_shell_get_default ()),
                                      clear_data_view->cancellable, (GAsyncReadyCallback)cache_cleared_cb, operation);
-    types_to_clear &= ~WEBKIT_WEBSITE_DATA_DISK_CACHE;
+    types_to_clear &= ~DATA_DISK_CACHE;
   }
-  if (types_to_clear & WEBKIT_WEBSITE_DATA_COOKIES) {
+  if (types_to_clear & DATA_COOKIES) {
     operation->pending++;
     ephy_engine_session_clear_cookies (ephy_embed_shell_get_network_session (ephy_embed_shell_get_default ()),
                                        NULL, clear_data_view->cancellable, (GAsyncReadyCallback)cookies_cleared_cb, operation);
-    types_to_clear &= ~WEBKIT_WEBSITE_DATA_COOKIES;
+    types_to_clear &= ~DATA_COOKIES;
   } else {
     for (GList *l = cookie_domains; l; l = l->next) {
       operation->pending++;
@@ -488,31 +377,18 @@ on_clear_button_clicked (ClearDataView *clear_data_view)
     }
   }
   g_list_free_full (cookie_domains, g_free);
-  if (types_to_clear && uses_brave ()) {
+  if (types_to_clear) {
     const char *types[5] = { NULL };
     guint count = 0;
-    if (types_to_clear & WEBKIT_WEBSITE_DATA_LOCAL_STORAGE) types[count++] = "localStorage";
-    if (types_to_clear & WEBKIT_WEBSITE_DATA_INDEXEDDB_DATABASES) types[count++] = "indexedDB";
-    if (types_to_clear & WEBKIT_WEBSITE_DATA_SERVICE_WORKER_REGISTRATIONS) types[count++] = "serviceWorkers";
-    if (types_to_clear & WEBKIT_WEBSITE_DATA_DOM_CACHE) types[count++] = "cacheStorage";
+    if (types_to_clear & DATA_LOCAL_STORAGE) types[count++] = "localStorage";
+    if (types_to_clear & DATA_INDEXEDDB_DATABASES) types[count++] = "indexedDB";
+    if (types_to_clear & DATA_SERVICE_WORKER_REGISTRATIONS) types[count++] = "serviceWorkers";
+    if (types_to_clear & DATA_DOM_CACHE) types[count++] = "cacheStorage";
     operation->pending++;
     ephy_engine_session_clear_website_storage (ephy_embed_shell_get_network_session (ephy_embed_shell_get_default ()),
       types, clear_data_view->cancellable, (GAsyncReadyCallback)native_storage_cleared_cb, operation);
-  } else if (types_to_clear) {
-    operation->pending++;
-    webkit_website_data_manager_clear (get_website_data_manager (),
-                                       types_to_clear, 0,
-                                       clear_data_view->cancellable, (GAsyncReadyCallback)website_data_cleared_cb, operation);
   }
 
-  if (types_to_remove) {
-    operation->pending++;
-    webkit_website_data_manager_remove (get_website_data_manager (),
-                                        types_to_remove, data_to_remove,
-                                        clear_data_view->cancellable, (GAsyncReadyCallback)website_data_removed_cb, operation);
-  }
-
-  g_list_free_full (data_to_remove, (GDestroyNotify)webkit_website_data_unref);
 
   clear_operation_done (operation, NULL);
 }
@@ -663,7 +539,7 @@ row_visible_func (GtkTreeModel  *model,
     guint type;
 
     gtk_tree_model_get (model, iter, TYPE_COLUMN, &type, -1);
-    if (type != WEBKIT_WEBSITE_DATA_DISK_CACHE)
+    if (type != DATA_DISK_CACHE)
       return TRUE;
   }
 
@@ -703,7 +579,6 @@ clear_data_view_class_init (ClearDataViewClass *klass)
 
   object_class->dispose = clear_data_view_dispose;
 
-  g_type_ensure (WEBKIT_TYPE_WEBSITE_DATA);
 
   gtk_widget_class_set_template_from_resource (widget_class,
                                                "/org/gnome/epiphany/gtk/clear-data-view.ui");
@@ -728,13 +603,13 @@ clear_data_view_init (ClearDataView *clear_data_view)
   cell_renderer = gtk_cell_renderer_toggle_new ();
   g_signal_connect (cell_renderer, "toggled", G_CALLBACK (item_toggled_cb), clear_data_view);
   gtk_tree_view_column_pack_start (clear_data_view->active_column, cell_renderer, TRUE);
-  gtk_tree_view_column_set_attributes (clear_data_view->active_column, cell_renderer, "active", 1, "sensitive", 4, NULL);
+  gtk_tree_view_column_set_attributes (clear_data_view->active_column, cell_renderer, "active", 1, "sensitive", SENSITIVE_COLUMN, NULL);
 
   cell_renderer = gtk_cell_renderer_text_new ();
   gtk_tree_view_column_pack_start (clear_data_view->name_column, cell_renderer, TRUE);
-  gtk_tree_view_column_set_attributes (clear_data_view->name_column, cell_renderer, "text", 2, "sensitive", 4, NULL);
+  gtk_tree_view_column_set_attributes (clear_data_view->name_column, cell_renderer, "text", 2, "sensitive", SENSITIVE_COLUMN, NULL);
 
-  clear_data_view->treestore = GTK_TREE_MODEL (gtk_tree_store_new (6, G_TYPE_UINT, G_TYPE_BOOLEAN, G_TYPE_STRING, WEBKIT_TYPE_WEBSITE_DATA, G_TYPE_BOOLEAN, G_TYPE_STRING));
+  clear_data_view->treestore = GTK_TREE_MODEL (gtk_tree_store_new (5, G_TYPE_UINT, G_TYPE_BOOLEAN, G_TYPE_STRING, G_TYPE_BOOLEAN, G_TYPE_STRING));
   clear_data_view->treemodelfilter = GTK_TREE_MODEL_FILTER (gtk_tree_model_filter_new (clear_data_view->treestore, NULL));
   gtk_tree_view_set_model (GTK_TREE_VIEW (clear_data_view->treeview), GTK_TREE_MODEL (clear_data_view->treemodelfilter));
   /* Search is handled by the page's GtkSearchBar. */
@@ -745,16 +620,10 @@ clear_data_view_init (ClearDataView *clear_data_view)
                                           clear_data_view,
                                           NULL);
 
-  populate_website_data (clear_data_view, NULL);
+  populate_website_data (clear_data_view);
 
   clear_data_view->cancellable = g_cancellable_new ();
   fetch_cookies (clear_data_view);
 
-  if (!uses_brave ())
-    webkit_website_data_manager_fetch (get_website_data_manager (),
-                                     PERSISTENT_DATA_TYPES,
-                                     clear_data_view->cancellable,
-                                     (GAsyncReadyCallback)website_data_fetched_cb,
-                                     weak_view_new (clear_data_view));
 }
 G_GNUC_END_IGNORE_DEPRECATIONS

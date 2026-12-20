@@ -16,7 +16,6 @@ libephyembed_sources = [
   'ephy-downloads-manager.c',
   'ephy-download.c',
   'ephy-embed.c',
-  'ephy-embed-autofill.c',
   'ephy-embed-container.c',
   'ephy-embed-prefs.c',
   'ephy-embed-shell.c',
@@ -45,7 +44,6 @@ libephyembed_deps = [
   libsecret_dep,
   libsoup_dep,
   m_dep,
-  webkitgtk_dep
 ]
 
 libephyembed_includes = include_directories(

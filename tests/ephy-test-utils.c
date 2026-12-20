@@ -53,10 +53,10 @@ ephy_test_utils_check_ephy_embed_address (EphyEmbed   *embed,
 
 static void
 load_changed_cb (EphyEngineView   *web_view,
-                 WebKitLoadEvent  status,
+                 EphyEngineLoadEvent  status,
                  GMainLoop       *loop)
 {
-  if (status == WEBKIT_LOAD_COMMITTED) {
+  if (status == EPHY_ENGINE_LOAD_COMMITTED) {
     web_view_ready_counter--;
     g_signal_handlers_disconnect_by_func (web_view, load_changed_cb, loop);
 

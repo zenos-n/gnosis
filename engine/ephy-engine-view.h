@@ -1,6 +1,25 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #pragma once
-#include <webkit/webkit.h>
+#include <gtk/gtk.h>
+
+typedef enum {
+  EPHY_ENGINE_LOAD_STARTED, EPHY_ENGINE_LOAD_REDIRECTED,
+  EPHY_ENGINE_LOAD_COMMITTED, EPHY_ENGINE_LOAD_FINISHED
+} EphyEngineLoadEvent;
+typedef enum { EPHY_ENGINE_SAVE_MODE_MHTML } EphyEngineSaveMode;
+typedef enum { EPHY_ENGINE_SNAPSHOT_REGION_VISIBLE, EPHY_ENGINE_SNAPSHOT_REGION_FULL_DOCUMENT } EphyEngineSnapshotRegion;
+typedef enum { EPHY_ENGINE_SNAPSHOT_OPTIONS_NONE } EphyEngineSnapshotOptions;
+typedef enum {
+  EPHY_ENGINE_FIND_OPTIONS_NONE = 0,
+  EPHY_ENGINE_FIND_OPTIONS_CASE_INSENSITIVE = 1,
+  EPHY_ENGINE_FIND_OPTIONS_AT_WORD_STARTS = 2,
+  EPHY_ENGINE_FIND_OPTIONS_BACKWARDS = 8,
+  EPHY_ENGINE_FIND_OPTIONS_WRAP_AROUND = 16
+} EphyEngineFindOptions;
+#define EPHY_ENGINE_EDITING_COMMAND_COPY "Copy"
+#define EPHY_ENGINE_EDITING_COMMAND_CUT "Cut"
+#define EPHY_ENGINE_EDITING_COMMAND_PASTE "Paste"
+#define EPHY_ENGINE_EDITING_COMMAND_PASTE_AS_PLAIN_TEXT "PasteAsPlainText"
 #include <json-glib/json-glib.h>
 #include "ephy-engine-favicon.h"
 #include "ephy-engine-session.h"
@@ -26,7 +45,7 @@ typedef struct _EphyEngineFind EphyEngineFind;
 typedef struct _EphyEngineInspector EphyEngineInspector;
 typedef struct _EphyEngineResource EphyEngineResource;
 typedef struct _EphyEngineSessionState EphyEngineSessionState;
-/* Requested CEF window.open geometry. Presence flags distinguish omitted values;
+/* Requested window.open geometry. Presence flags distinguish omitted values;
  * GTK/Wayland do not promise absolute placement. */
 typedef struct {
   GdkRectangle geometry;
@@ -41,9 +60,9 @@ struct _EphyEngineViewClass {
 
     /*< public >*/
     void       (* load_changed)                (EphyEngineView               *web_view,
-                                                WebKitLoadEvent              load_event);
+                                                EphyEngineLoadEvent              load_event);
     gboolean   (* load_failed)                 (EphyEngineView               *web_view,
-                                                WebKitLoadEvent              load_event,
+                                                EphyEngineLoadEvent              load_event,
                                                 const gchar                 *failing_uri,
                                                 GError                      *error);
 
@@ -305,7 +324,7 @@ ephy_engine_web_view_get_inspector                        (EphyEngineView       
 void
 ephy_engine_web_view_save_to_file                         (EphyEngineView             *web_view,
                                                       GFile                     *file,
-                                                      WebKitSaveMode             save_mode,
+                                                      EphyEngineSaveMode             save_mode,
                                                       GCancellable              *cancellable,
                                                       GAsyncReadyCallback        callback,
                                                       gpointer                   user_data);
@@ -318,8 +337,8 @@ gboolean ephy_engine_web_view_tls_is_secure (EphyEngineView *web_view);
 
 void
 ephy_engine_web_view_get_snapshot                         (EphyEngineView             *web_view,
-                                                      WebKitSnapshotRegion       region,
-                                                      WebKitSnapshotOptions      options,
+                                                      EphyEngineSnapshotRegion       region,
+                                                      EphyEngineSnapshotOptions      options,
                                                       GCancellable              *cancellable,
                                                       GAsyncReadyCallback        callback,
                                                       gpointer                   user_data);
@@ -329,8 +348,6 @@ ephy_engine_web_view_get_snapshot_finish                  (EphyEngineView       
                                                       GAsyncResult              *result,
                                                       GError                   **error);
 
-WebKitUserContentManager *
-ephy_engine_web_view_get_user_content_manager             (EphyEngineView             *web_view);
 
 
 
@@ -341,17 +358,6 @@ void
 ephy_engine_web_view_restore_session_state                (EphyEngineView             *web_view,
                                                       EphyEngineSessionState *state);
 
-void
-ephy_engine_web_view_send_message_to_page                 (EphyEngineView             *web_view,
-                                                      WebKitUserMessage         *message,
-                                                      GCancellable              *cancellable,
-                                                      GAsyncReadyCallback        callback,
-                                                      gpointer                   user_data);
-
-WebKitUserMessage *
-ephy_engine_web_view_send_message_to_page_finish          (EphyEngineView             *web_view,
-                                                      GAsyncResult              *result,
-                                                      GError                   **error);
 
 void
 ephy_engine_web_view_set_cors_allowlist                   (EphyEngineView             *web_view,
@@ -380,10 +386,8 @@ gint ephy_engine_web_view_get_extension_tab_id(EphyEngineView *view);
 gboolean ephy_engine_web_view_set_extension_popup(EphyEngineView *popup, EphyEngineView *owner);
 char *ephy_engine_dup_version_info(void);
 void ephy_engine_web_view_set_user_agent_override(EphyEngineView *, const char *);
-/* Recognized CEF subprocesses exit here without unwinding the caller's stack.
- * Browser execution returns -1; preparation failure returns an exit status. */
-int ephy_engine_execute_process(int argc, char** argv);
-gboolean ephy_engine_initialize(int argc, char** argv, const char* profile, gboolean self_test);
+gboolean ephy_engine_prepare_startup(void);
+gboolean ephy_engine_initialize(const char* profile);
 void ephy_engine_set_automation_mode(gboolean enabled);
 gboolean ephy_engine_prepare_shutdown(void);
 void ephy_engine_shutdown(void);

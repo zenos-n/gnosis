@@ -7,7 +7,6 @@ embed/ephy-about-handler.c
 embed/ephy-client-certificate-dialog.c
 embed/ephy-download.c
 embed/ephy-embed.c
-embed/ephy-embed-autofill.c
 embed/ephy-embed-shell.c
 embed/ephy-embed-utils.c
 embed/ephy-embed-utils.h
@@ -17,9 +16,6 @@ embed/ephy-reader-handler.c
 embed/ephy-search-entry.c
 embed/ephy-view-source-handler.c
 embed/ephy-web-view.c
-embed/web-process-extension/ephy-web-process-extension.c
-embed/web-process-extension/resources/js/ephy.js
-embed/web-process-extension/resources/js/overview.js
 engine/brave/browser.cpp
 lib/contrib/gnome-languages.c
 lib/ephy-file-dialog-utils.c
@@ -58,7 +54,6 @@ src/ephy-location-entry.c
 src/ephy-main.c
 src/ephy-page-menu-button.c
 src/ephy-passwords-view.c
-src/ephy-privacy-report.c
 src/ephy-security-dialog.c
 src/ephy-session.c
 src/ephy-shell.c
@@ -105,7 +100,6 @@ src/resources/gtk/prefs-general-page.blp
 src/resources/gtk/prefs-lang-dialog.blp
 src/resources/gtk/prefs-privacy-page.blp
 src/resources/gtk/prefs-search-engine-page.blp
-src/resources/gtk/privacy-report.blp
 src/resources/gtk/search-engine-listbox.blp
 src/resources/gtk/search-engine-row.blp
 src/resources/gtk/security-dialog.blp
@@ -117,7 +111,6 @@ src/resources/gtk/webapp-additional-urls-dialog.blp
 src/search-provider/ephy-search-provider.c
 src/synced-tabs-dialog.c
 src/webapp-provider/ephy-webapp-provider.c
-src/webextension/api/runtime.c
 src/webextension/ephy-web-extension.c
 src/webextension/ephy-web-extension-manager.c
 src/window-commands.c

@@ -26,7 +26,7 @@
 #include <string.h>
 
 #include <glib.h>
-#include <webkit/webkit.h>
+#include <libsoup/soup.h>
 #include "ephy-engine-origin.h"
 
 /* Use this function to format a URI for display. The URIs used
@@ -42,7 +42,16 @@ ephy_uri_decode (const char *uri_string)
    * passing or returning null would typically lead to a security issue. */
   g_assert (uri_string);
 
-  decoded_uri = webkit_uri_for_display (uri_string);
+  decoded_uri = g_uri_unescape_string (uri_string, ":/?#[]@!$&'()*+,;=%");
+  if (decoded_uri && !g_utf8_validate (decoded_uri, -1, NULL))
+    g_clear_pointer (&decoded_uri, g_free);
+  for (const char *p = decoded_uri; p && *p; p = g_utf8_next_char (p)) {
+    gunichar c = g_utf8_get_char (p);
+    if (g_unichar_iscntrl (c) || g_unichar_type (c) == G_UNICODE_FORMAT) {
+      g_clear_pointer (&decoded_uri, g_free);
+      break;
+    }
+  }
   return decoded_uri ? decoded_uri : g_strdup (uri_string);
 }
 

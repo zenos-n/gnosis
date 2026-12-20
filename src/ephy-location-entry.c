@@ -33,7 +33,7 @@
 #include <gdk/gdkkeysyms.h>
 #include <glib/gi18n.h>
 #include <gtk/gtk.h>
-#include <webkit/webkit.h>
+#include <gtk/gtk.h>
 
 #include "ephy-about-handler.h"
 #include "ephy-debug.h"

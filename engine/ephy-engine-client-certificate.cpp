@@ -1,13 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "ephy-engine-client-certificate.h"
-#include "ephy-engine-certificate.hpp"
 #include "ephy-engine-session.h"
 #include <string>
 #include <utility>
 
 namespace {
 struct Candidate {
-  CefRefPtr<CefX509Certificate> native;
   std::string subject, issuer;
   GTlsCertificate *certificate = nullptr;
 };
@@ -18,7 +16,7 @@ struct ClientCertificate {
   EphyEngineSession *session = nullptr;
   GCancellable *cancellable = g_cancellable_new();
   std::vector<Candidate> candidates;
-  std::function<bool(CefRefPtr<CefX509Certificate>)> reply;
+  std::function<bool(GTlsCertificate *)> reply;
   ~ClientCertificate() {
     for (auto &candidate : candidates) g_clear_object(&candidate.certificate);
     g_clear_object(&cancellable);
@@ -49,8 +47,8 @@ static void ephy_engine_client_certificate_init(EphyEngineClientCertificate *sel
 }
 
 EphyEngineClientCertificate *ephy_engine_client_certificate_new(const char *host, int port, bool proxy,
-  const std::vector<CefRefPtr<CefX509Certificate>> &certificates, EphyEngineSession *session,
-  std::function<bool(CefRefPtr<CefX509Certificate>)> reply) {
+  const std::vector<GTlsCertificate *> &certificates, EphyEngineSession *session,
+  std::function<bool(GTlsCertificate *)> reply) {
   if (!EPHY_IS_ENGINE_SESSION(session) || !host || !*host || port < 1 || port > 65535) {
     if (reply) reply(nullptr);
     return nullptr;
@@ -65,12 +63,12 @@ EphyEngineClientCertificate *ephy_engine_client_certificate_new(const char *host
   data->candidates.reserve(certificates.size());
   for (const auto &certificate : certificates) {
     Candidate candidate;
-    candidate.native = certificate;
     if (certificate) {
-      auto subject = certificate->GetSubject(), issuer = certificate->GetIssuer();
-      if (subject) candidate.subject = subject->GetDisplayName();
-      if (issuer) candidate.issuer = issuer->GetDisplayName();
-      candidate.certificate = ephy_engine_certificate_to_tls(certificate);
+      candidate.certificate = G_TLS_CERTIFICATE(g_object_ref(certificate));
+      g_autofree char *subject = g_tls_certificate_get_subject_name(certificate);
+      g_autofree char *issuer = g_tls_certificate_get_issuer_name(certificate);
+      candidate.subject = subject ? subject : "";
+      candidate.issuer = issuer ? issuer : "";
     }
     data->candidates.push_back(std::move(candidate));
   }
@@ -95,7 +93,7 @@ GTlsCertificate *ephy_engine_client_certificate_get_certificate(EphyEngineClient
 GCancellable *ephy_engine_client_certificate_get_cancellable(EphyEngineClientCertificate *self) { return self->data->cancellable; }
 
 namespace {
-bool finish(EphyEngineClientCertificate *self, CefRefPtr<CefX509Certificate> certificate) {
+bool finish(EphyEngineClientCertificate *self, GTlsCertificate * certificate) {
   auto *data = self->data;
   if (data->resolved) return false;
   g_autoptr(EphyEngineClientCertificate) keep_alive = EPHY_ENGINE_CLIENT_CERTIFICATE(g_object_ref(self));
@@ -110,8 +108,8 @@ bool finish(EphyEngineClientCertificate *self, CefRefPtr<CefX509Certificate> cer
 
 gboolean ephy_engine_client_certificate_select(EphyEngineClientCertificate *self, guint index) {
   g_return_val_if_fail(EPHY_IS_ENGINE_CLIENT_CERTIFICATE(self), false);
-  if (index >= self->data->candidates.size() || !self->data->candidates[index].native) return false;
-  return finish(self, self->data->candidates[index].native);
+  if (index >= self->data->candidates.size() || !self->data->candidates[index].certificate) return false;
+  return finish(self, self->data->candidates[index].certificate);
 }
 gboolean ephy_engine_client_certificate_cancel(EphyEngineClientCertificate *self) {
   g_return_val_if_fail(EPHY_IS_ENGINE_CLIENT_CERTIFICATE(self), false);

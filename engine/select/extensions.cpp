@@ -238,13 +238,6 @@ Extensions::Extensions(std::string data) : directory_(data + "/extensions") {
     if (!p.path().filename().string().starts_with('.') && p.is_directory() && !p.is_symlink())
       add(p.path().string(), false);
 }
-std::string Extensions::load_paths() const {
-  std::string paths = std::string(GNOSIS_BRIDGE_DIR) + "," + GNOSIS_MANAGER_DIR;
-  for (const auto& e : installed)
-    if (e.enabled)
-      paths += "," + e.path;
-  return paths;
-}
 Extensions::PendingInstall::~PendingInstall() {
   if (!staging_path.empty()) {
     std::error_code ignored;

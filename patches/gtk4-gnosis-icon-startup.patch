@@ -1,0 +1,28 @@
+--- a/gtk/gtkicontheme.c
++++ b/gtk/gtkicontheme.c
+@@ -837,8 +837,11 @@
+       /* Call this after setting the user-data, because it recurses into gtk_icon_theme_get_for_display via the thememing machinery */
+       gtk_icon_theme_set_display (self, display);
+ 
+-      /* Queue early read of the default themes, we read the icon theme name in set_display(). */
+-      gtk_icon_theme_load_in_thread (self);
++      /* Gnosis adds its application icons and then Adwaita's icons during
++       * startup. Starting the worker here would serialize those additions
++       * behind a scan that they immediately invalidate. */
++      if (g_strcmp0 (g_getenv ("GNOSIS_ENGINE"), "brave") != 0)
++        gtk_icon_theme_load_in_thread (self);
+     }
+ 
+   return self;
+@@ -1552,6 +1555,11 @@
+   paths[len + 1] = NULL;
+ 
+   gtk_icon_theme_set_resource_path (self, (const char * const *)paths);
++
++  if (self->is_display_singleton &&
++      g_str_equal (path, "/org/gnome/Adwaita/icons") &&
++      g_strcmp0 (g_getenv ("GNOSIS_ENGINE"), "brave") == 0)
++    gtk_icon_theme_load_in_thread (self);
+ 
+   g_free (paths);
+ }

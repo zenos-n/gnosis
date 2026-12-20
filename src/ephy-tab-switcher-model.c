@@ -328,7 +328,7 @@ capture_next (gpointer user_data)
       data->item = g_object_ref (item);
       data->gesture = self->gesture;
       ephy_engine_web_view_get_snapshot (EPHY_ENGINE_VIEW (ephy_embed_get_web_view (EPHY_EMBED (child))),
-                                         WEBKIT_SNAPSHOT_REGION_VISIBLE, WEBKIT_SNAPSHOT_OPTIONS_NONE,
+                                         EPHY_ENGINE_SNAPSHOT_REGION_VISIBLE, EPHY_ENGINE_SNAPSHOT_OPTIONS_NONE,
                                          self->capture_cancel, snapshot_ready, data);
       break;
     }

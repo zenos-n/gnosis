@@ -55,15 +55,16 @@ static gboolean tick(gpointer){
 static gboolean start(gpointer){
  auto*a=g_application_get_default();if(!GTK_IS_APPLICATION(a))return G_SOURCE_CONTINUE;auto*w=gtk_application_get_active_window(GTK_APPLICATION(a));if(!w)return G_SOURCE_CONTINUE;
  auto*d=ADW_IS_APPLICATION_WINDOW(w)?adw_application_window_get_visible_dialog(ADW_APPLICATION_WINDOW(w)):nullptr;if(d&&ADW_IS_ALERT_DIALOG(d)){g_signal_emit_by_name(d,"response","no");adw_dialog_close(d);return G_SOURCE_CONTINUE;}
- sidebar=find(GTK_WIDGET(w),"EphyBookmarksDialog");if(!sidebar)return G_SOURCE_CONTINUE;
+ if(find(GTK_WIDGET(w),"EphyBookmarksDialog"))fail("hidden sidebar built at startup");
  adw_style_manager_set_color_scheme(adw_style_manager_get_default(),ADW_COLOR_SCHEME_FORCE_DARK);
  g_object_set(gtk_settings_get_default(),"gtk-enable-animations",TRUE,nullptr);
  auto get=reinterpret_cast<EphyBookmarksManager*(*)(void*)>(dlsym(RTLD_DEFAULT,"ephy_shell_get_bookmarks_manager"));auto*m=get(a);
  ephy_bookmarks_manager_create_tag(m,"Research");
  const char*names[]={"Trainsworld","City Rail Maps","GNOME Developer Documentation","A long bookmark title that should stay readable in this narrow sidebar"};const char*tags[]={"Favorites","Favorites","Research",nullptr};const char*urls[]={"https://trainsworld.example/routes","https://rail.example/maps","https://docs.gtk.org/","https://example.org/a-long-page"};
  for(unsigned i=0;i<4;i++){g_autofree char*id=g_strdup_printf("bookmark-fixture-%u",i);auto*b=ephy_bookmark_new(urls[i],names[i],nullptr,id);if(tags[i])ephy_bookmark_add_tag(b,tags[i]);ephy_bookmarks_manager_add_bookmark(m,b);g_object_unref(b);}
- stack=GTK_STACK(child("toplevel_stack"));details=GTK_LIST_BOX(child("tag_detail_list_box"));root_list=GTK_LIST_BOX(child("bookmarks_list_box"));search=GTK_SEARCH_ENTRY(child("search_entry"));
  reinterpret_cast<void(*)(void*)>(dlsym(RTLD_DEFAULT,"ephy_window_toggle_bookmarks"))(w);
+ sidebar=find(GTK_WIDGET(w),"EphyBookmarksDialog");if(!sidebar)fail("sidebar missing on first open");
+ stack=GTK_STACK(child("toplevel_stack"));details=GTK_LIST_BOX(child("tag_detail_list_box"));root_list=GTK_LIST_BOX(child("bookmarks_list_box"));search=GTK_SEARCH_ENTRY(child("search_entry"));
  due=g_get_monotonic_time()+600000;g_timeout_add(15,tick,nullptr);return G_SOURCE_REMOVE;
 }
 __attribute__((constructor))static void init(){char exe[2048];auto n=readlink("/proc/self/exe",exe,sizeof(exe)-1);if(n<0)return;exe[n]=0;if(strstr(exe,"/.gnosis-wrapped"))g_timeout_add_seconds(2,start,nullptr);}

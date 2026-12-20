@@ -21,15 +21,24 @@ static void ephy_engine_response_init(EphyEngineResponse *response) {
   response->headers = soup_message_headers_new(SOUP_MESSAGE_HEADERS_RESPONSE);
   response->length = -1;
 }
-EphyEngineResponse *ephy_engine_response_new(const std::string& uri, CefRefPtr<CefResponse> source) {
+EphyEngineResponse *ephy_engine_response_new(const char *uri, JsonObject *source) {
   auto *response = EPHY_ENGINE_RESPONSE(g_object_new(EPHY_TYPE_ENGINE_RESPONSE, nullptr));
-  response->uri = g_strdup(uri.c_str());
-  response->mime = g_strdup(source->GetMimeType().ToString().c_str());
-  response->status = source->GetStatus();
-  CefResponse::HeaderMap headers;
-  source->GetHeaderMap(headers);
-  for (const auto& [name, value] : headers)
-    soup_message_headers_append(response->headers, name.ToString().c_str(), value.ToString().c_str());
+  response->uri = g_strdup(uri);
+  response->mime = g_strdup(json_object_get_string_member_with_default(source, "mimeType", ""));
+  response->status = json_object_get_int_member_with_default(source, "status", 0);
+  if (json_object_has_member(source, "headers")) {
+    auto *headers = json_object_get_object_member(source, "headers");
+    JsonObjectIter iter;
+    const char *name;
+    JsonNode *value;
+    json_object_iter_init(&iter, headers);
+    while (json_object_iter_next(&iter, &name, &value)) {
+      if (json_node_get_value_type(value) != G_TYPE_STRING) continue;
+      g_auto(GStrv) fields = g_strsplit(json_node_get_string(value), "\n", -1);
+      for (auto **field = fields; *field; ++field)
+        soup_message_headers_append(response->headers, name, *field);
+    }
+  }
   if (soup_message_headers_get_one(response->headers, "Content-Length"))
     response->length = soup_message_headers_get_content_length(response->headers);
   GHashTable *parameters = nullptr;

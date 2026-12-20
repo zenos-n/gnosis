@@ -15,6 +15,6 @@ SoupMessageHeaders *ephy_engine_response_get_http_headers(EphyEngineResponse *);
 G_END_DECLS
 
 #ifdef __cplusplus
-#include "include/cef_response.h"
-EphyEngineResponse *ephy_engine_response_new(const std::string& uri, CefRefPtr<CefResponse>);
+#include <json-glib/json-glib.h>
+EphyEngineResponse *ephy_engine_response_new(const char *uri, JsonObject *source);
 #endif

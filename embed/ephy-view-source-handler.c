@@ -168,10 +168,10 @@ ephy_view_source_request_begin_get_source_from_web_view (EphyViewSourceRequest *
 
 static void
 load_changed_cb (EphyEngineView         *web_view,
-                 WebKitLoadEvent        load_event,
+                 EphyEngineLoadEvent        load_event,
                  EphyViewSourceRequest *request)
 {
-  if (load_event == WEBKIT_LOAD_FINISHED) {
+  if (load_event == EPHY_ENGINE_LOAD_FINISHED) {
     g_clear_signal_handler (&request->load_changed_id, request->web_view);
 
     ephy_view_source_request_begin_get_source_from_web_view (request, web_view);
@@ -256,8 +256,8 @@ ephy_view_source_request_start (EphyViewSourceRequest *request)
   uri = g_uri_parse (converted_uri, G_URI_FLAGS_PARSE_RELAXED, NULL);
 
   if (!uri || !g_uri_get_scheme (uri)) {
-    GError *error = g_error_new (WEBKIT_NETWORK_ERROR,
-                                 WEBKIT_NETWORK_ERROR_FAILED,
+    GError *error = g_error_new (G_IO_ERROR,
+                                 G_IO_ERROR_FAILED,
                                  _("%s is not a valid URI"),
                                  original_uri);
     finish_uri_scheme_request (request, NULL, error);

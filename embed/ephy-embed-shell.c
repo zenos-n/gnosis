@@ -59,7 +59,6 @@
 typedef struct {
   EphyEngineSession *network_session;
   /* Removed when the website-data and download services finish migrating. */
-  WebKitNetworkSession *legacy_network_session;
   EphyHistoryService *global_history_service;
   EphyEncodings *encodings;
   GtkPageSetup *page_setup;
@@ -105,42 +104,6 @@ G_DEFINE_TYPE_WITH_CODE (EphyEmbedShell, ephy_embed_shell, ADW_TYPE_APPLICATION,
                          G_ADD_PRIVATE (EphyEmbedShell)
                          G_IMPLEMENT_INTERFACE (EPHY_TYPE_TABS_CATALOG,
                                                 ephy_embed_shell_tabs_catalog_iface_init))
-
-static EphyWebView *
-ephy_embed_shell_get_view_for_page_id (EphyEmbedShell *self,
-                                       guint64         page_id,
-                                       const char     *origin)
-{
-  GList *windows = gtk_application_get_windows (GTK_APPLICATION (self));
-
-  for (GList *l = windows; l && l->data; l = l->next) {
-    g_autoptr (GList) tabs = NULL;
-
-    if (!EPHY_IS_EMBED_CONTAINER (l->data))
-      continue;
-    tabs = ephy_embed_container_get_children (l->data);
-
-    for (GList *t = tabs; t && t->data; t = t->next) {
-      EphyWebView *ephy_view = ephy_embed_get_web_view (t->data);
-      EphyEngineView *web_view = EPHY_ENGINE_VIEW (ephy_view);
-      g_autofree char *real_origin = NULL;
-
-      if (ephy_engine_web_view_get_page_id (web_view) != page_id)
-        continue;
-
-      real_origin = ephy_uri_to_security_origin (ephy_engine_web_view_get_uri (web_view));
-
-      if (g_strcmp0 (real_origin, origin) != 0) {
-        g_debug ("Extension's origin '%s' doesn't match real origin '%s'", origin, real_origin);
-        return NULL;
-      }
-
-      return ephy_view;
-    }
-  }
-
-  return NULL;
-}
 
 static GList *
 tabs_catalog_get_tabs_info (EphyTabsCatalog *catalog)
@@ -215,29 +178,10 @@ ephy_embed_shell_dispose (GObject *object)
   g_clear_object (&priv->password_manager);
   g_clear_object (&priv->permissions_manager);
   g_clear_object (&priv->network_session);
-  g_clear_object (&priv->legacy_network_session);
   g_clear_pointer (&priv->guid, g_free);
   g_clear_object (&priv->search_engine_manager);
 
   G_OBJECT_CLASS (ephy_embed_shell_parent_class)->dispose (object);
-}
-
-static void
-web_process_extension_password_form_focused_message_received_cb (WebKitUserContentManager *manager,
-                                                                 JSCValue                 *message,
-                                                                 EphyEmbedShell           *shell)
-{
-  guint64 page_id;
-  gboolean insecure_form_action;
-  g_autoptr (GVariant) variant = NULL;
-  g_autofree char *message_str = NULL;
-
-  message_str = jsc_value_to_string (message);
-  variant = g_variant_parse (G_VARIANT_TYPE ("(tb)"), message_str, NULL, NULL, NULL);
-
-  g_variant_get (variant, "(tb)", &page_id, &insecure_form_action);
-  g_signal_emit (shell, signals[PASSWORD_FORM_FOCUSED], 0,
-                 page_id, insecure_form_action);
 }
 
 static GtkWindow *
@@ -459,10 +403,10 @@ typedef struct {
 
 static void
 overview_mutation_load_changed_cb (EphyEngineView  *view,
-                                   WebKitLoadEvent  event,
+                                   EphyEngineLoadEvent  event,
                                    OverviewMutation *mutation)
 {
-  if (event == WEBKIT_LOAD_STARTED)
+  if (event == EPHY_ENGINE_LOAD_STARTED)
     mutation->show_toast = FALSE;
 }
 
@@ -554,135 +498,6 @@ ephy_embed_shell_handle_overview_message (EphyEmbedShell *shell,
   else
     ephy_history_service_set_url_hidden (priv->global_history_service, url, TRUE, priv->cancellable,
                                          (GAsyncReadyCallback)history_overview_mutation_cb, mutation);
-}
-
-static char *
-property_to_string_or_null (JSCValue   *value,
-                            const char *name)
-{
-  g_autoptr (JSCValue) prop = jsc_value_object_get_property (value, name);
-  if (jsc_value_is_null (prop) || jsc_value_is_undefined (prop))
-    return NULL;
-  return jsc_value_to_string (prop);
-}
-
-static guint64
-property_to_uint64 (JSCValue   *value,
-                    const char *name)
-{
-  g_autoptr (JSCValue) prop = jsc_value_object_get_property (value, name);
-  return (guint64)jsc_value_to_double (prop);
-}
-
-static gboolean
-property_to_boolean (JSCValue   *value,
-                     const char *name)
-{
-  g_autoptr (JSCValue) prop = jsc_value_object_get_property (value, name);
-  return jsc_value_to_boolean (prop);
-}
-
-static void
-web_process_extension_autofill_askuser_received_cb (WebKitUserContentManager *manager,
-                                                    JSCValue                 *value,
-                                                    EphyEmbedShell           *shell)
-{
-  guint64 page_id = property_to_uint64 (value, "pageId");
-  guint64 frame_id = property_to_uint64 (value, "frameId");
-  char *selector = property_to_string_or_null (value, "selector");
-  gboolean is_fillable_element = property_to_boolean (value, "isFillableElement");
-  gboolean has_personal_fields = property_to_boolean (value, "hasPersonalFields");
-  gboolean has_card_fields = property_to_boolean (value, "hasCardFields");
-  guint64 x = property_to_uint64 (value, "x");
-  guint64 y = property_to_uint64 (value, "y");
-  guint64 element_width = property_to_uint64 (value, "width");
-  guint64 element_height = property_to_uint64 (value, "height");
-
-  g_signal_emit (shell, signals[AUTOFILL_SIGNAL], 0,
-                 page_id, frame_id, selector, is_fillable_element, has_personal_fields, has_card_fields, x, y, element_width, element_height);
-}
-
-static void
-web_process_extension_password_manager_save_real (EphyEmbedShell *shell,
-                                                  JSCValue       *value,
-                                                  gboolean        is_request)
-{
-  EphyEmbedShellPrivate *priv = ephy_embed_shell_get_instance_private (shell);
-  g_autofree char *origin = property_to_string_or_null (value, "origin");
-  g_autofree char *target_origin = property_to_string_or_null (value, "targetOrigin");
-  g_autofree char *username = property_to_string_or_null (value, "username");
-  g_autofree char *password = property_to_string_or_null (value, "password");
-  g_autofree char *username_field = property_to_string_or_null (value, "usernameField");
-  g_autofree char *password_field = property_to_string_or_null (value, "passwordField");
-  g_autoptr (JSCValue) is_new_prop = jsc_value_object_get_property (value, "isNew");
-  gboolean is_new = jsc_value_to_boolean (is_new_prop);
-  guint64 page_id = property_to_uint64 (value, "pageID");
-  EphyWebView *view;
-  EphyPasswordRequestData *request_data;
-
-  /* Both origin and target origin are required. */
-  if (!origin || !target_origin)
-    return;
-
-  /* Both password and password field are required. */
-  if (!password || !password_field)
-    return;
-
-  /* The username field is required if username is present. */
-  if (username && !username_field)
-    g_clear_pointer (&username, g_free);
-
-  /* The username is required if username field is present. */
-  if (!username && username_field)
-    g_clear_pointer (&username_field, g_free);
-
-  /* This also sanity checks that a page isn't saving websites for
-   * other origins. Remember the request comes from the untrusted web
-   * process and we have to make sure it's not being evil here. This
-   * could also happen even without malice if the origin of a subframe
-   * doesn't match the origin of the main frame (in which case we'll
-   * refuse to save the password).
-   */
-  view = ephy_embed_shell_get_view_for_page_id (shell, page_id, origin);
-  if (!view)
-    return;
-
-  /* Since we're automatically storing the password, no user interaction is required,
-  so we don't need to send the data anywhere */
-  if (!is_request) {
-    ephy_password_manager_save (priv->password_manager, origin, target_origin, username,
-                                username, password, username_field, password_field, is_new);
-    return;
-  } else {
-    /* User interaction is required, so whatever is handling the EmbedShell should
-    handle the request + saving the password */
-
-    request_data = g_new (EphyPasswordRequestData, 1);
-    request_data->origin = g_steal_pointer (&origin);
-    request_data->target_origin = g_steal_pointer (&target_origin);
-    request_data->username = g_steal_pointer (&username);
-    request_data->password = g_steal_pointer (&password);
-    request_data->usernameField = g_steal_pointer (&username_field);
-    request_data->passwordField = g_steal_pointer (&password_field);
-    request_data->isNew = is_new;
-    g_signal_emit (shell, signals[PASSWORD_FORM_SUBMITTED], 0, request_data);
-  }
-}
-
-static void
-web_process_extension_password_manager_save_received_cb (WebKitUserContentManager *manager,
-                                                         JSCValue                 *message,
-                                                         EphyEmbedShell           *shell)
-{
-  web_process_extension_password_manager_save_real (shell, message, FALSE);
-}
-
-static void
-web_process_extension_password_manager_request_save_received_cb (WebKitUserContentManager *manager,
-                                                                 JSCValue                 *message,
-                                                                 EphyEmbedShell           *shell)
-{
-  web_process_extension_password_manager_save_real (shell, message, TRUE);
 }
 
 static void
@@ -1093,7 +908,7 @@ ephy_resource_request_cb (EphyEngineSchemeRequest *request)
     return;
   }
 
-  error = g_error_new (WEBKIT_NETWORK_ERROR, WEBKIT_NETWORK_ERROR_FAILED,
+  error = g_error_new (G_IO_ERROR, G_IO_ERROR_FAILED,
                        _("URI %s not authorized to access Epiphany resource %s"),
                        uri, path);
   ephy_engine_uri_scheme_request_finish_error (request, error);
@@ -1130,25 +945,6 @@ ephy_embed_shell_create_network_session_if_needed (EphyEmbedShell *shell)
 }
 
 static void
-ephy_embed_shell_create_legacy_network_session_if_needed (EphyEmbedShell *shell)
-{
-  EphyEmbedShellPrivate *priv = ephy_embed_shell_get_instance_private (shell);
-
-  if (priv->legacy_network_session)
-    return;
-
-  /* Only the remaining WebKit website-data/ITP UI needs this session. Creating
-   * it during ordinary Brave startup opens an unrelated engine's data stores. */
-  if (priv->mode == EPHY_EMBED_SHELL_MODE_AUTOMATION || priv->mode == EPHY_EMBED_SHELL_MODE_INCOGNITO)
-    priv->legacy_network_session = webkit_network_session_new_ephemeral ();
-  else
-    priv->legacy_network_session = webkit_network_session_new (ephy_profile_dir (), ephy_cache_dir ());
-  webkit_network_session_set_persistent_credential_storage_enabled (priv->legacy_network_session, FALSE);
-  webkit_network_session_set_itp_enabled (priv->legacy_network_session,
-                                          g_settings_get_boolean (EPHY_SETTINGS_WEB, EPHY_PREFS_WEB_ENABLE_ITP));
-}
-
-static void
 download_started_cb (EphyEmbedShell *shell,
                      EphyEngineDownload *download)
 {
@@ -1163,7 +959,7 @@ download_started_cb (EphyEmbedShell *shell,
   }
 
   /* Only create an EphyDownload for the EphyEngineDownload if it doesn't exist yet.
-   * This can happen when the download has been started automatically by CEF,
+   * This can happen when the download has been started automatically by Brave,
    * due to a context menu action or policy checker decision. Downloads started
    * explicitly by Epiphany are marked with ephy-download-set GObject data.
    */
@@ -1173,19 +969,6 @@ download_started_cb (EphyEmbedShell *shell,
 
   ephy_download = ephy_download_new (download);
   ephy_downloads_manager_add_download (ephy_embed_shell_get_downloads_manager (shell), ephy_download);
-}
-
-static void
-enable_itp_setting_changed_cb (GSettings      *settings,
-                               char           *key,
-                               EphyEmbedShell *shell)
-{
-  EphyEmbedShellPrivate *priv = ephy_embed_shell_get_instance_private (shell);
-
-  if (priv->legacy_network_session)
-    webkit_network_session_set_itp_enabled (priv->legacy_network_session,
-                                            g_settings_get_boolean (EPHY_SETTINGS_WEB,
-                                                                    EPHY_PREFS_WEB_ENABLE_ITP));
 }
 
 static void
@@ -1243,8 +1026,6 @@ ephy_embed_shell_startup (GApplication *application)
   g_signal_connect_object (priv->network_session, "download-started",
                            G_CALLBACK (download_started_cb), shell, G_CONNECT_SWAPPED);
 
-  g_signal_connect_object (EPHY_SETTINGS_WEB, "changed::enable-itp",
-                           G_CALLBACK (enable_itp_setting_changed_cb), shell, G_CONNECT_DEFAULT);
 
 }
 
@@ -1637,83 +1418,6 @@ EphyEngineFaviconDatabase *
 ephy_embed_shell_get_favicon_database (EphyEmbedShell *shell)
 {
   return ephy_engine_favicon_database_get_default ();
-}
-
-void
-ephy_embed_shell_register_ucm (EphyEmbedShell           *shell,
-                               WebKitUserContentManager *ucm)
-{
-  EphyEmbedShellPrivate *priv = ephy_embed_shell_get_instance_private (shell);
-
-  /* Warning: message handlers connected here should use the private script
-   * world priv->guid to make them unavailable to web content. If a message
-   * handler needs to be temporarily accessible to web content in order to
-   * implement internal Epiphany pages, register it using
-   * ephy_web_view_register_message_handler() to ensure it is unregistered
-   * before any subsequent page load.
-   */
-
-  webkit_user_content_manager_register_script_message_handler (ucm,
-                                                               "passwordFormFocused",
-                                                               priv->guid);
-  g_signal_connect_object (ucm, "script-message-received::passwordFormFocused",
-                           G_CALLBACK (web_process_extension_password_form_focused_message_received_cb),
-                           shell, G_CONNECT_DEFAULT);
-
-  webkit_user_content_manager_register_script_message_handler (ucm,
-                                                               "passwordManagerSave",
-                                                               priv->guid);
-  g_signal_connect_object (ucm, "script-message-received::passwordManagerSave",
-                           G_CALLBACK (web_process_extension_password_manager_save_received_cb),
-                           shell, G_CONNECT_DEFAULT);
-
-  webkit_user_content_manager_register_script_message_handler (ucm,
-                                                               "passwordManagerRequestSave",
-                                                               priv->guid);
-  g_signal_connect_object (ucm, "script-message-received::passwordManagerRequestSave",
-                           G_CALLBACK (web_process_extension_password_manager_request_save_received_cb),
-                           shell, G_CONNECT_DEFAULT);
-
-  webkit_user_content_manager_register_script_message_handler (ucm,
-                                                               "autofillAskUser",
-                                                               priv->guid);
-  g_signal_connect_object (ucm, "script-message-received::autofillAskUser",
-                           G_CALLBACK (web_process_extension_autofill_askuser_received_cb),
-                           shell, G_CONNECT_DEFAULT);
-
-  /* User Scripts */
-  ephy_embed_prefs_apply_user_style (ucm);
-  ephy_embed_prefs_apply_user_javascript (ucm);
-}
-
-void
-ephy_embed_shell_unregister_ucm (EphyEmbedShell           *shell,
-                                 WebKitUserContentManager *ucm)
-{
-  EphyEmbedShellPrivate *priv = ephy_embed_shell_get_instance_private (shell);
-
-  webkit_user_content_manager_unregister_script_message_handler (ucm,
-                                                                 "passwordFormFocused",
-                                                                 priv->guid);
-  webkit_user_content_manager_unregister_script_message_handler (ucm,
-                                                                 "passwordManagerSave",
-                                                                 priv->guid);
-  webkit_user_content_manager_unregister_script_message_handler (ucm,
-                                                                 "passwordManagerRequestSave",
-                                                                 priv->guid);
-  webkit_user_content_manager_unregister_script_message_handler (ucm,
-                                                                 "autofillAskUser",
-                                                                 priv->guid);
-}
-
-/* Website-data management is the remaining legacy network-session service. */
-WebKitWebsiteDataManager *
-ephy_embed_shell_get_website_data_manager (EphyEmbedShell *shell)
-{
-  EphyEmbedShellPrivate *priv = ephy_embed_shell_get_instance_private (shell);
-
-  ephy_embed_shell_create_legacy_network_session_if_needed (shell);
-  return webkit_network_session_get_website_data_manager (priv->legacy_network_session);
 }
 
 EphyEngineDownload *

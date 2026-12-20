@@ -25,7 +25,7 @@
 #include "ephy-engine-scheme.h"
 
 #include <adwaita.h>
-#include <webkit/webkit.h>
+#include <gtk/gtk.h>
 
 #include "ephy-downloads-manager.h"
 #include "ephy-encodings.h"
@@ -94,15 +94,10 @@ EphySearchEngineManager  *ephy_embed_shell_get_search_engine_manager (EphyEmbedS
 EphyPasswordManager      *ephy_embed_shell_get_password_manager      (EphyEmbedShell *shell);
 EphyEngineFaviconDatabase    *ephy_embed_shell_get_favicon_database      (EphyEmbedShell *shell);
 
-void                     ephy_embed_shell_register_ucm (EphyEmbedShell           *shell,
-                                                        WebKitUserContentManager *ucm);
-void                     ephy_embed_shell_unregister_ucm (EphyEmbedShell           *shell,
-                                                          WebKitUserContentManager *ucm);
 
 gboolean                 ephy_embed_shell_should_remember_passwords (EphyEmbedShell *shell);
 
 
 
-WebKitWebsiteDataManager *ephy_embed_shell_get_website_data_manager (EphyEmbedShell *shell);
 EphyEngineDownload *ephy_embed_shell_download_uri (EphyEmbedShell *shell, const char *uri);
 G_END_DECLS

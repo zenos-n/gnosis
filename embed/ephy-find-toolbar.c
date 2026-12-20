@@ -130,19 +130,19 @@ static void
 real_find (EphyFindToolbar   *toolbar,
            EphyFindDirection  direction)
 {
-  WebKitFindOptions options = WEBKIT_FIND_OPTIONS_NONE;
+  EphyEngineFindOptions options = EPHY_ENGINE_FIND_OPTIONS_NONE;
 
   if (g_strcmp0 (toolbar->find_string, "") == 0)
     return;
 
   if (direction == EPHY_FIND_DIRECTION_PREV)
-    options |= WEBKIT_FIND_OPTIONS_BACKWARDS;
+    options |= EPHY_ENGINE_FIND_OPTIONS_BACKWARDS;
 
   if (!toolbar->case_sensitive)
-    options |= WEBKIT_FIND_OPTIONS_CASE_INSENSITIVE;
+    options |= EPHY_ENGINE_FIND_OPTIONS_CASE_INSENSITIVE;
 
   if (toolbar->word_action && ephy_engine_find_controller_supports_word_starts (toolbar->controller))
-    options |= WEBKIT_FIND_OPTIONS_AT_WORD_STARTS;
+    options |= EPHY_ENGINE_FIND_OPTIONS_AT_WORD_STARTS;
 
   if (!ephy_engine_find_controller_uses_native_results (toolbar->controller))
     ephy_engine_find_controller_count_matches (toolbar->controller, toolbar->find_string, options, G_MAXUINT);
@@ -163,14 +163,14 @@ found_text_cb (EphyEngineFind *controller,
                guint                 n_matches,
                EphyFindToolbar      *toolbar)
 {
-  WebKitFindOptions options;
+  EphyEngineFindOptions options;
   EphyFindResult result;
 
   update_entry_matches (toolbar);
 
   options = ephy_engine_find_controller_get_options (controller);
   /* FIXME: it's not possible to remove the wrap flag, so the status is now always wrapped. */
-  result = (options & WEBKIT_FIND_OPTIONS_WRAP_AROUND) ? EPHY_FIND_RESULT_FOUNDWRAPPED : EPHY_FIND_RESULT_FOUND;
+  result = (options & EPHY_ENGINE_FIND_OPTIONS_WRAP_AROUND) ? EPHY_FIND_RESULT_FOUNDWRAPPED : EPHY_FIND_RESULT_FOUND;
   set_status (toolbar, result);
 }
 
@@ -178,15 +178,15 @@ static void
 failed_to_find_text_cb (EphyEngineFind *controller,
                         EphyFindToolbar      *toolbar)
 {
-  WebKitFindOptions options;
+  EphyEngineFindOptions options;
 
   options = ephy_engine_find_controller_get_options (controller);
-  if (options & WEBKIT_FIND_OPTIONS_WRAP_AROUND) {
+  if (options & EPHY_ENGINE_FIND_OPTIONS_WRAP_AROUND) {
     set_status (toolbar, EPHY_FIND_RESULT_NOTFOUND);
     return;
   }
 
-  options |= WEBKIT_FIND_OPTIONS_WRAP_AROUND;
+  options |= EPHY_ENGINE_FIND_OPTIONS_WRAP_AROUND;
   ephy_engine_find_controller_search (controller, toolbar->find_string, options, G_MAXUINT);
 }
 
@@ -249,14 +249,14 @@ key_pressed_cb (EphyFindToolbar       *toolbar,
 
 static void
 ephy_find_toolbar_load_changed_cb (EphyEngineView   *web_view,
-                                   WebKitLoadEvent  load_event,
+                                   EphyEngineLoadEvent  load_event,
                                    EphyFindToolbar *toolbar)
 {
   const char *address = ephy_web_view_get_display_address (EPHY_WEB_VIEW (web_view));
   gboolean is_blank = ephy_web_view_get_is_blank (EPHY_WEB_VIEW (web_view));
   gboolean is_internal_page = g_str_has_prefix (address, "about:") || g_str_has_prefix (address, "ephy-about:");
 
-  if (load_event == WEBKIT_LOAD_STARTED && (is_blank || is_internal_page))
+  if (load_event == EPHY_ENGINE_LOAD_STARTED && (is_blank || is_internal_page))
     ephy_find_toolbar_close (toolbar);
 }
 

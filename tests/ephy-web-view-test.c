@@ -70,13 +70,13 @@ server_callback (SoupServer        *server,
 
 static void
 load_changed_cb (EphyEngineView   *view,
-                 WebKitLoadEvent  load_event,
+                 EphyEngineLoadEvent  load_event,
                  GMainLoop       *loop)
 {
   char *expected_url;
   const char *loaded_url;
 
-  if (load_event != WEBKIT_LOAD_FINISHED)
+  if (load_event != EPHY_ENGINE_LOAD_FINISHED)
     return;
 
   expected_url = g_object_get_data (G_OBJECT (view), "test.expected_url");
@@ -352,10 +352,10 @@ test_ephy_web_view_normalize_or_autosearch (void)
 
 static void
 quit_main_loop_when_load_finished (EphyEngineView   *view,
-                                   WebKitLoadEvent  load_event,
+                                   EphyEngineLoadEvent  load_event,
                                    GMainLoop       *loop)
 {
-  if (load_event != WEBKIT_LOAD_FINISHED)
+  if (load_event != EPHY_ENGINE_LOAD_FINISHED)
     return;
 
   g_main_loop_quit (loop);

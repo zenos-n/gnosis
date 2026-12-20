@@ -79,7 +79,7 @@ on_snapshot_path_ready (GObject      *source,
 static EphyEngineView *
 create_web_view (void)
 {
-  return EPHY_ENGINE_VIEW (g_object_ref_sink (G_OBJECT (webkit_web_view_new ())));
+  return EPHY_ENGINE_VIEW (g_object_ref_sink (G_OBJECT (g_object_new (EPHY_TYPE_ENGINE_VIEW, NULL))));
 }
 
 static void

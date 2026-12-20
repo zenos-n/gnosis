@@ -3,7 +3,6 @@
 #include "select/browser.hpp"
 #include <glib/gstdio.h>
 #include <string>
-CefRefPtr<CefBrowser> ephy_engine_view_browser(EphyEngineView*);
 std::shared_ptr<GnosisBrave::Page> ephy_engine_view_brave_page(EphyEngineView*);
 namespace {
 struct Print {
@@ -35,16 +34,6 @@ struct Print {
     g_object_unref(file);
   }
 };
-class PDF final : public CefPdfPrintCallback {
-public:
-  explicit PDF(Print* job):job_(job){}
-  void OnPdfPrintFinished(const CefString&,bool success) override {
-    auto* job=job_;job_=nullptr;job->rendered(success);
-  }
-private:
-  Print* job_;
-  IMPLEMENT_REFCOUNTING(PDF);
-};
 }
 void ephy_engine_web_view_print(EphyEngineView* view,GtkPageSetup* page,GtkPrintSettings* settings,GAsyncReadyCallback cb,gpointer user) {
   auto* cancel=g_cancellable_new();
@@ -57,28 +46,19 @@ void ephy_engine_web_view_print(EphyEngineView* view,GtkPageSetup* page,GtkPrint
     auto* job=static_cast<Print*>(user);GError* error=nullptr;
     job->setup=gtk_print_dialog_setup_finish(GTK_PRINT_DIALOG(object),result,&error);
     if(!job->setup){job->fail(error);return;}
-    auto* view=EPHY_ENGINE_VIEW(g_task_get_source_object(job->task));auto browser=ephy_engine_view_browser(view);
+    auto* view=EPHY_ENGINE_VIEW(g_task_get_source_object(job->task));
     auto brave=ephy_engine_view_brave_page(view);
-    if(!browser&&!brave){job->fail(g_error_new_literal(G_IO_ERROR,G_IO_ERROR_CLOSED,"The tab was closed"));return;}
+    if(!brave){job->fail(g_error_new_literal(G_IO_ERROR,G_IO_ERROR_CLOSED,"The tab was closed"));return;}
     char* directory=g_dir_make_tmp("gnosis-print-XXXXXX",&error);
     if(!directory){job->fail(error);return;}
     job->directory=directory;g_free(directory);job->path=job->directory+"/document.pdf";
     auto* setup=gtk_print_setup_get_page_setup(job->setup);
-    if(brave) {
       brave->print_pdf(job->path,setup,job->cancel,[job](const std::string& failure) {
         if(!failure.empty() && !g_cancellable_is_cancelled(job->cancel)) {
           job->fail(g_error_new_literal(G_IO_ERROR,G_IO_ERROR_FAILED,failure.c_str()));return;
         }
         job->rendered(failure.empty());
       });
-      return;
-    }
-    auto* paper=gtk_page_setup_get_paper_size(setup);
-    CefPdfPrintSettings pdf;
-    pdf.landscape=gtk_page_setup_get_orientation(setup)==GTK_PAGE_ORIENTATION_LANDSCAPE || gtk_page_setup_get_orientation(setup)==GTK_PAGE_ORIENTATION_REVERSE_LANDSCAPE;
-    pdf.paper_width=gtk_paper_size_get_width(paper,GTK_UNIT_INCH);pdf.paper_height=gtk_paper_size_get_height(paper,GTK_UNIT_INCH);
-    pdf.print_background=true;
-    browser->GetHost()->PrintToPDF(job->path,pdf,new PDF(job));
   },job);
 }
 GtkPrintSetup* ephy_engine_web_view_print_finish(EphyEngineView*,GAsyncResult* result,GError** error) {

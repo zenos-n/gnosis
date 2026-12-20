@@ -117,13 +117,13 @@ session_delete (EphySession *session)
 
 static void
 load_changed_cb (EphyEngineView   *view,
-                 WebKitLoadEvent  load_event,
+                 EphyEngineLoadEvent  load_event,
                  EphySession     *session)
 {
   if (ephy_web_view_load_failed (EPHY_WEB_VIEW (view)))
     return;
 
-  if (load_event == WEBKIT_LOAD_FINISHED)
+  if (load_event == EPHY_ENGINE_LOAD_FINISHED)
     session->loaded_page = TRUE;
 
   ephy_session_save (session);
@@ -568,7 +568,7 @@ session_tab_new (EphyEmbed   *embed,
   if (g_str_has_prefix (address, EPHY_ABOUT_SCHEME)) {
     session_tab->url = g_strconcat ("about", address + EPHY_ABOUT_SCHEME_LEN, NULL);
   } else if (strcmp (address, "about:blank") == 0) {
-    /* EphyWebView address is NULL between load_uri() and WEBKIT_LOAD_STARTED,
+    /* EphyWebView address is NULL between load_uri() and EPHY_ENGINE_LOAD_STARTED,
      * but EphyEngineView knows the pending API request URL, so use that instead of about:blank.
      */
     session_tab->url = g_strdup (ephy_engine_web_view_get_uri (EPHY_ENGINE_VIEW (web_view)));

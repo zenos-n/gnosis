@@ -330,14 +330,14 @@ ephy_embed_set_animate_search_engine (EphyEmbed *embed,
 
 static void
 load_changed_cb (EphyEngineView   *web_view,
-                 WebKitLoadEvent  load_event,
+                 EphyEngineLoadEvent  load_event,
                  EphyEmbed       *embed)
 {
   switch (load_event) {
-    case WEBKIT_LOAD_COMMITTED:
+    case EPHY_ENGINE_LOAD_COMMITTED:
       ephy_embed_destroy_top_widgets (embed);
       break;
-    case WEBKIT_LOAD_FINISHED: {
+    case EPHY_ENGINE_LOAD_FINISHED: {
       const char *title = ephy_engine_web_view_get_title (web_view);
 
       embed->first_load_finished = TRUE;
@@ -346,12 +346,12 @@ load_changed_cb (EphyEngineView   *web_view,
         ephy_embed_set_title (embed, NULL);
       break;
     }
-    case WEBKIT_LOAD_STARTED:
+    case EPHY_ENGINE_LOAD_STARTED:
       if (embed->first_load_finished) {
         g_clear_pointer (&embed->typed_input, g_free);
       }
       break;
-    case WEBKIT_LOAD_REDIRECTED:
+    case EPHY_ENGINE_LOAD_REDIRECTED:
     default:
       break;
   }

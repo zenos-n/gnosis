@@ -14,7 +14,8 @@ int main(int argc,char** argv) {
       g_assert_true(GnosisBrave::adapter_enabled(row.id));
       g_assert_false(GnosisBrave::adapter_overridden(row.id));
     }
-    g_assert_cmpstr(GnosisBrave::disabled_adapters().c_str(),==,"");
+    const auto disabled = GnosisBrave::disabled_adapters();
+    g_assert_cmpstr(disabled.c_str(),==,"");
   } else if (mode=="overrides") {
     GnosisBrave::configure_debug_adapters(R"({"adapters":{"keepassxc":false,"permission-dialogs":false,"ublock":true,"unknown":false,"vim":"invalid"}})");
     g_assert_false(GnosisBrave::adapter_enabled("keepassxc"));
@@ -22,7 +23,8 @@ int main(int argc,char** argv) {
     g_assert_true(GnosisBrave::adapter_enabled("ublock"));
     g_assert_true(GnosisBrave::adapter_enabled("vim"));
     g_assert_false(GnosisBrave::adapter_overridden("unknown"));
-    g_assert_cmpstr(GnosisBrave::disabled_adapters().c_str(),==,"keepassxc,permission-dialogs");
+    const auto disabled = GnosisBrave::disabled_adapters();
+    g_assert_cmpstr(disabled.c_str(),==,"keepassxc,permission-dialogs");
     GnosisBrave::configure_debug_adapters(R"({"adapters":{"keepassxc":true}})");
     g_assert_false(GnosisBrave::adapter_enabled("keepassxc")); // next launch, never half-applied
   } else if (mode=="invalid") {

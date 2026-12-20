@@ -481,7 +481,7 @@ ephy_window_set_chrome (EphyWindow       *window,
 
 static void
 sync_tab_load_status (EphyWebView     *view,
-                      WebKitLoadEvent  load_event,
+                      EphyEngineLoadEvent  load_event,
                       EphyWindow      *window)
 {
   GActionGroup *action_group;
@@ -583,7 +583,7 @@ notify_fullscreen_cb (EphyWindow *window)
 
   if (embed && fullscreen) {
     /* sync status */
-    sync_tab_load_status (ephy_embed_get_web_view (embed), WEBKIT_LOAD_STARTED, window);
+    sync_tab_load_status (ephy_embed_get_web_view (embed), EPHY_ENGINE_LOAD_STARTED, window);
     sync_tab_security (ephy_embed_get_web_view (embed), NULL, window);
   }
 
@@ -772,12 +772,10 @@ static const GActionEntry window_entries [] = {
   { "add-search-engine", window_cmd_add_search_engine, "as" },
   { "show-downloads", window_cmd_show_downloads },
   { "encoding", window_cmd_encoding },
-  { "privacy-report", window_cmd_privacy_report },
   { "passwords", window_cmd_passwords },
   { "page-source", window_cmd_page_source },
   { "toggle-inspector", window_cmd_toggle_inspector },
   { "security-permissions", window_cmd_security_and_permissions },
-  { "generate-password", window_cmd_generate_password, "t" },
 
   { "select-all", window_cmd_select_all },
 
@@ -846,7 +844,6 @@ const struct {
   { "paste", N_("_Paste") },
   { "paste-as-plain-text", N_("_Paste Text Only") },
   { "select-all", N_("Select _All") },
-  { "generate-password", N_("Generate _Password") },
 
   { "reload", N_("_Reload") },
   { "navigation-back", N_("_Back") },
@@ -1741,7 +1738,7 @@ open_external_uri_cb (EphyEngineView *view,
   data->uri = g_strdup (uri);
   data->opener_origin = g_steal_pointer (&origin);
   data->target_scheme = g_strdup (scheme);
-  /* CEF's navigation callback omits the initiator; only attributed requests may persist grants. */
+  /* Brave's navigation callback omits the initiator; only attributed requests may persist grants. */
   data->can_persist = initiator_known && !ephy_engine_session_is_ephemeral (session);
 
   if (data->can_persist && external_scheme_is_allowed (data->opener_origin, scheme)) {
@@ -1998,10 +1995,10 @@ progress_update (EphyEngineView *web_view,
 
 static void
 load_changed_cb (EphyWebView     *view,
-                 WebKitLoadEvent  load_event,
+                 EphyEngineLoadEvent  load_event,
                  EphyWindow      *window)
 {
-  if (load_event == WEBKIT_LOAD_STARTED && window->ai_cursor)
+  if (load_event == EPHY_ENGINE_LOAD_STARTED && window->ai_cursor)
     gtk_widget_set_visible (window->ai_cursor, FALSE);
   sync_tab_load_status (view, load_event, window);
   sync_tab_address (view, NULL, window);
@@ -2154,7 +2151,7 @@ ephy_window_connect_active_embed (EphyWindow *window)
 
   sync_tab_security (view, NULL, window);
   sync_tab_document_type (view, NULL, window);
-  sync_tab_load_status (view, WEBKIT_LOAD_STARTED, window);
+  sync_tab_load_status (view, EPHY_ENGINE_LOAD_STARTED, window);
   sync_tab_is_blank (view, NULL, window);
   sync_tab_navigation (view, NULL, window);
   sync_tab_title (embed, NULL, window);
@@ -3770,9 +3767,6 @@ static const char *disabled_actions_for_app_mode[] = {
   "open-application-manager"
 };
 
-static const char *disabled_actions_for_incognito_mode[] = {
-  "privacy-report"
-};
 
 static gboolean
 browse_with_caret_get_mapping (GValue   *value,
@@ -4125,6 +4119,13 @@ show_sidebar_cb (EphyWindow *window)
   gboolean shown = adw_overlay_split_view_get_show_sidebar (ADW_OVERLAY_SPLIT_VIEW (window->overlay_split_view));
   AdwTabView *tab_view = ephy_tab_view_get_tab_view (window->tab_view);
 
+  if (shown && !window->bookmarks_dialog) {
+    GtkWidget *sidebar = adw_overlay_split_view_get_sidebar (ADW_OVERLAY_SPLIT_VIEW (window->overlay_split_view));
+
+    window->bookmarks_dialog = ephy_bookmarks_dialog_new ();
+    adw_bin_set_child (ADW_BIN (sidebar), window->bookmarks_dialog);
+  }
+
   action_group = ephy_window_get_action_group (window, "win");
   for (i = 0; i < G_N_ELEMENTS (disabled_win_actions_for_sidebar); i++) {
     action = g_action_map_lookup_action (G_ACTION_MAP (action_group),
@@ -4370,9 +4371,6 @@ ephy_window_constructed (GObject *object)
   adw_tab_overview_set_child (ADW_TAB_OVERVIEW (window->overview),
                               GTK_WIDGET (window->fullscreen_box));
 
-  ephy_shell_get_bookmarks_manager (ephy_shell_get_default ());
-  window->bookmarks_dialog = ephy_bookmarks_dialog_new ();
-
   /* Overlay Split View */
   window->overlay_split_view = adw_overlay_split_view_new ();
   adw_application_window_set_content (ADW_APPLICATION_WINDOW (window), GTK_WIDGET (window->overlay_split_view));
@@ -4383,7 +4381,8 @@ ephy_window_constructed (GObject *object)
   adw_overlay_split_view_set_sidebar_position (ADW_OVERLAY_SPLIT_VIEW (window->overlay_split_view), GTK_PACK_END);
 
   adw_overlay_split_view_set_content (ADW_OVERLAY_SPLIT_VIEW (window->overlay_split_view), GTK_WIDGET (window->overview));
-  adw_overlay_split_view_set_sidebar (ADW_OVERLAY_SPLIT_VIEW (window->overlay_split_view), window->bookmarks_dialog);
+  /* Keep the swipe target available without constructing every bookmark row. */
+  adw_overlay_split_view_set_sidebar (ADW_OVERLAY_SPLIT_VIEW (window->overlay_split_view), adw_bin_new ());
   g_signal_connect_object (window->overlay_split_view, "notify::show-sidebar",
                            G_CALLBACK (show_sidebar_cb), window, G_CONNECT_SWAPPED);
 
@@ -4430,15 +4429,6 @@ ephy_window_constructed (GObject *object)
                                             SENS_FLAG_CHROME, TRUE);
     }
     chrome &= ~(EPHY_WINDOW_CHROME_LOCATION | EPHY_WINDOW_CHROME_TABSBAR | EPHY_WINDOW_CHROME_BOOKMARKS);
-  } else if (mode == EPHY_EMBED_SHELL_MODE_INCOGNITO) {
-    action_group = ephy_window_get_action_group (window, "win");
-
-    for (i = 0; i < G_N_ELEMENTS (disabled_actions_for_incognito_mode); i++) {
-      action = g_action_map_lookup_action (G_ACTION_MAP (action_group),
-                                           disabled_actions_for_incognito_mode[i]);
-      ephy_action_change_sensitivity_flags (G_SIMPLE_ACTION (action),
-                                            SENS_FLAG_CHROME, TRUE);
-    }
   } else if (mode == EPHY_EMBED_SHELL_MODE_AUTOMATION) {
     g_object_set (window->location_controller, "editable", FALSE, NULL);
   }
@@ -4528,6 +4518,8 @@ ephy_window_init (EphyWindow *window)
   LOG ("EphyWindow initializing %p", window);
 
   window->uid = window_uid++;
+  if (window->uid == 1 && g_strcmp0 (g_getenv ("GNOSIS_ENGINE"), "brave") == 0)
+    g_object_set_data (G_OBJECT (window), "gnosis-first-frame", GINT_TO_POINTER (1));
   window->adaptive_mode = EPHY_ADAPTIVE_MODE_NORMAL;
   window->go_to_previous_tab = TRUE;
 

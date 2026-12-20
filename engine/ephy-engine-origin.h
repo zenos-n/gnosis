@@ -3,7 +3,6 @@
 #include <glib.h>
 G_BEGIN_DECLS
 typedef struct _EphyEngineOrigin EphyEngineOrigin;
-/* Chromium URL canonicalization requires the CEF runtime to be initialized. */
 EphyEngineOrigin *ephy_engine_origin_new_for_uri(const char *uri);
 EphyEngineOrigin *ephy_engine_origin_new(const char *scheme, const char *host, guint16 port);
 EphyEngineOrigin *ephy_engine_origin_ref(EphyEngineOrigin *);

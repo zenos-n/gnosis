@@ -15,6 +15,9 @@ p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('--browser', required=True)
 p.add_argument('--probe', required=True)
 p.add_argument('--xvfb', default='Xvfb')
+p.add_argument('--mutter', help='Run on a private headless Wayland display instead of Xvfb')
+p.add_argument('--renderer', help='Override the default GTK renderer (Xvfb defaults to cairo)')
+p.add_argument('--new-tab', action='store_true', help='Launch with no URL, as from the desktop')
 p.add_argument('--expect-abort', action='store_true')
 p.add_argument('--fatal-criticals', action='store_true')
 p.add_argument('--log', required=True)
@@ -34,7 +37,10 @@ with tempfile.TemporaryDirectory(prefix='gnosis-startup-a11y-') as directory, op
     listener = socket.socket(socket.AF_UNIX)
     listener.bind(str(dead))
     listener.close()
-    env.update(GDK_BACKEND='x11', GSK_RENDERER='cairo', GSETTINGS_BACKEND='memory',
+    env.pop('GSK_RENDERER', None)
+    if a.renderer or not a.mutter:
+        env['GSK_RENDERER'] = a.renderer or 'cairo'
+    env.update(GDK_BACKEND='wayland' if a.mutter else 'x11', GSETTINGS_BACKEND='memory',
                GTK_A11Y='atspi', AT_SPI_BUS_ADDRESS=f'unix:path={dead}')
     if a.fatal_criticals:
         env['G_DEBUG'] = 'fatal-criticals'
@@ -42,17 +48,44 @@ with tempfile.TemporaryDirectory(prefix='gnosis-startup-a11y-') as directory, op
     bus.write_text('<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen><auth>EXTERNAL</auth>'
                    '<policy context="default"><allow send_destination="*"/><allow receive_sender="*"/>'
                    '<allow own="*"/></policy></busconfig>')
-    display = subprocess.Popen([a.xvfb, '-displayfd', '1', '-screen', '0', '1280x960x24', '-nolisten', 'tcp'],
-                               stdout=subprocess.PIPE, stderr=log, text=True, env=env)
+    display_env = env
+    display_bus = None
+    if a.mutter:
+        env.pop('DISPLAY', None)
+        env.pop('WAYLAND_SOCKET', None)
+        display_env = dict(env, GTK_A11Y='none')
+        display_env.pop('G_DEBUG', None)
+        display_command = [a.mutter, '--headless', '--wayland', '--no-x11',
+                           '--virtual-monitor', '1280x960', '--wayland-display', 'gnosis-test']
+    else:
+        display_command = [a.xvfb, '-displayfd', '1', '-screen', '0', '1280x960x24', '-nolisten', 'tcp']
+    display = None
     process = None
     try:
-        number = display.stdout.readline().strip()
-        assert number.isdigit(), 'Xvfb did not start'
-        env['DISPLAY'] = f':{number}'
+        if a.mutter:
+            # Own Mutter directly so its session save finishes before HOME disappears.
+            display_bus = subprocess.Popen(['dbus-daemon', f'--config-file={bus}', '--nofork',
+                                            '--print-address=1'], stdout=subprocess.PIPE,
+                                           stderr=log, env=display_env, text=True)
+            display_env['DBUS_SESSION_BUS_ADDRESS'] = display_bus.stdout.readline().strip()
+        display = subprocess.Popen(display_command, stdout=log if a.mutter else subprocess.PIPE,
+                                   stderr=log, text=True, env=display_env)
+        if a.mutter:
+            deadline = time.monotonic() + 10
+            while not (root / 'runtime' / 'gnosis-test').is_socket():
+                if display.poll() is not None or time.monotonic() >= deadline:
+                    raise RuntimeError(f'Mutter did not start: {a.log}')
+                time.sleep(0.01)
+            env['WAYLAND_DISPLAY'] = 'gnosis-test'
+        else:
+            number = display.stdout.readline().strip()
+            assert number.isdigit(), 'Xvfb did not start'
+            env['DISPLAY'] = f':{number}'
         env['GNOSIS_STARTUP_A11Y_TEST'] = str(time.monotonic_ns() // 1000)
+        urls = [] if a.new_tab else ['about:blank']
         process = subprocess.Popen(['dbus-run-session', f'--config-file={bus}', '--', 'env',
                                     f'LD_PRELOAD={Path(a.probe).resolve()}', a.browser,
-                                    f'--profile={root / "profile"}', 'about:blank'],
+                                    f'--profile={root / "profile"}', *urls],
                                    env=env, stdout=log, stderr=log, start_new_session=True)
         status = process.wait(timeout=30)
     finally:
@@ -61,8 +94,14 @@ with tempfile.TemporaryDirectory(prefix='gnosis-startup-a11y-') as directory, op
                 os.killpg(process.pid, signal.SIGTERM)
             except ProcessLookupError:
                 pass
-        display.terminate()
-        display.wait(timeout=5)
+        for child in (display, display_bus):
+            if child:
+                child.terminate()
+                try:
+                    child.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
 output = Path(a.log).read_text()
 assert 'Unable to connect to the accessibility bus' in output, f'Failure not reproduced: {a.log}'
 if a.expect_abort:

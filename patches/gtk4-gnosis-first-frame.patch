@@ -1,0 +1,104 @@
+--- a/gtk/gtkwindow.c
++++ b/gtk/gtkwindow.c
+@@ -280,6 +280,8 @@
+ 
+   GdkSurface  *surface;
+   GskRenderer *renderer;
++  gboolean gnosis_first_frame;
++  gboolean gnosis_renderer_pending;
+ 
+   GList *foci;
+ 
+@@ -4517,6 +4519,17 @@
+   priv->surface = surface;
+   gdk_surface_set_widget (surface, widget);
+ 
++#ifdef GDK_WINDOWING_WAYLAND
++  /* The first Gnosis window has only GTK chrome until Brave starts. Submit
++   * that frame before creating the GPU device and compiling shaders. */
++  if (priv->renderer == NULL && GDK_IS_WAYLAND_DISPLAY (gtk_widget_get_display (widget)) &&
++      g_object_steal_data (G_OBJECT (widget), "gnosis-first-frame") &&
++      !g_getenv ("GSK_RENDERER"))
++    {
++      priv->renderer = gsk_renderer_new_for_first_frame (surface);
++      priv->gnosis_first_frame = priv->renderer != NULL;
++    }
++#endif
+   if (priv->renderer == NULL)
+     priv->renderer = gsk_renderer_new_for_surface_full (surface, TRUE);
+ 
+@@ -4616,6 +4629,7 @@
+       info->last.flags = 0;
+     }
+ 
++  priv->gnosis_first_frame = priv->gnosis_renderer_pending = FALSE;
+   gsk_renderer_unrealize (priv->renderer);
+ 
+   /* Icons */
+@@ -4933,7 +4947,24 @@
+                 cairo_region_t *region,
+                 GtkWidget      *widget)
+ {
++  GtkWindowPrivate *priv = gtk_window_get_instance_private (GTK_WINDOW (widget));
++
++  if (priv->gnosis_renderer_pending)
++    {
++      /* Detach the first draw context before GTK attaches its normal one.
++       * A new renderer has no previous node and repaints the whole surface. */
++      priv->gnosis_renderer_pending = FALSE;
++      gsk_renderer_unrealize (priv->renderer);
++      g_clear_object (&priv->renderer);
++      priv->renderer = gsk_renderer_new_for_surface_full (surface, TRUE);
++    }
++
+   gtk_widget_render (widget, surface, region);
++  if (priv->gnosis_first_frame)
++    {
++      priv->gnosis_first_frame = FALSE;
++      priv->gnosis_renderer_pending = TRUE;
++    }
+ 
+   return TRUE;
+ }
+@@ -4942,6 +4973,10 @@
+ after_paint (GdkFrameClock *clock,
+              GtkWindow     *window)
+ {
++  GtkWindowPrivate *priv = gtk_window_get_instance_private (window);
++
++  if (priv->gnosis_renderer_pending)
++    gtk_widget_queue_draw (GTK_WIDGET (window));
+   maybe_unset_focus_and_default (window);
+ }
+ 
+--- a/gsk/gskrendererprivate.h
++++ b/gsk/gskrendererprivate.h
+@@ -54,6 +54,7 @@
+                                                                  const cairo_region_t   *invalid);
+ };
+ 
++GskRenderer *           gsk_renderer_new_for_first_frame        (GdkSurface             *surface);
+ GskRenderer *           gsk_renderer_new_for_surface_full       (GdkSurface             *surface,
+                                                                  gboolean                attach);
+ 
+--- a/gsk/gskrenderer.c
++++ b/gsk/gskrenderer.c
+@@ -723,6 +723,18 @@
+   { FALSE, get_renderer_for_gl_fallback },
+   { FALSE, get_renderer_fallback },
+ };
++
++GskRenderer *
++gsk_renderer_new_for_first_frame (GdkSurface *surface)
++{
++  GskRenderer *renderer = g_object_new (GSK_TYPE_CAIRO_RENDERER, NULL);
++
++  if (gsk_renderer_do_realize (renderer, gdk_surface_get_display (surface), surface, TRUE, NULL))
++    return renderer;
++
++  g_object_unref (renderer);
++  return NULL;
++}
+ 
+ GskRenderer *
+ gsk_renderer_new_for_surface_full (GdkSurface *surface,

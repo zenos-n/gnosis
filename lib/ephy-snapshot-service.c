@@ -413,8 +413,8 @@ retrieve_snapshot_from_web_view (GTask *task)
   }
 
   ephy_engine_web_view_get_snapshot (data->web_view,
-                                WEBKIT_SNAPSHOT_REGION_FULL_DOCUMENT,
-                                WEBKIT_SNAPSHOT_OPTIONS_NONE,
+                                EPHY_ENGINE_SNAPSHOT_REGION_FULL_DOCUMENT,
+                                EPHY_ENGINE_SNAPSHOT_OPTIONS_NONE,
                                 g_task_get_cancellable (task),
                                 (GAsyncReadyCallback)on_snapshot_ready,
                                 task);
@@ -434,10 +434,10 @@ webview_destroyed_cb (GtkWidget *web_view,
 
 static void
 webview_load_changed_cb (EphyEngineView   *web_view,
-                         WebKitLoadEvent  load_event,
+                         EphyEngineLoadEvent  load_event,
                          GTask           *task)
 {
-  if (load_event != WEBKIT_LOAD_FINISHED)
+  if (load_event != EPHY_ENGINE_LOAD_FINISHED)
     return;
 
   /* Load finished doesn't ensure that we actually have visible content yet,
@@ -452,7 +452,7 @@ webview_load_changed_cb (EphyEngineView   *web_view,
 
 static gboolean
 webview_load_failed_cb (EphyEngineView   *web_view,
-                        WebKitLoadEvent  load_event,
+                        EphyEngineLoadEvent  load_event,
                         const char       failing_uri,
                         GError          *error,
                         GTask           *task)

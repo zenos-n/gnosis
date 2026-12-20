@@ -79,7 +79,6 @@ typedef enum {
 } EphyWebViewErrorPage;
 
 typedef enum {
-  EPHY_WEB_VIEW_TLS_ERROR_PAGE_MESSAGE_HANDLER = 1 << 0,
   EPHY_WEB_VIEW_RELOAD_PAGE_MESSAGE_HANDLER = 1 << 1,
   EPHY_WEB_VIEW_ABOUT_APPS_MESSAGE_HANDLER = 1 << 2,
   EPHY_WEB_VIEW_OVERVIEW_MESSAGE_HANDLER = 1 << 3,
@@ -184,10 +183,6 @@ void                       ephy_web_view_register_message_handler (EphyWebView  
                                                                    EphyWebViewMessageHandler       handler,
                                                                    EphyWebViewMessageHandlerScope  scope);
 
-void ephy_web_view_autofill                                       (EphyWebView               *view,
-                                                                   guint64                    frame_id,
-                                                                   const char                *selector,
-                                                                   EphyAutofillFillChoice     fill_choice);
 
 gboolean ephy_web_view_autofill_popup_enabled                     (EphyWebView               *web_view);
 

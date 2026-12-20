@@ -31,7 +31,7 @@
       };
     }) braveSeries.sources);
   in {
-    packages.${system} = { default = package; gnosis = package; compositor-probe = compositorProbe; cef-sdk = package.cefSdk; brave-native-ui = nativeBrave; };
+    packages.${system} = { default = package; gnosis = package; compositor-probe = compositorProbe; brave-native-ui = nativeBrave; };
     apps.${system} = {
       default = { type = "app"; program = "${package}/bin/gnosis"; };
       mcp = { type = "app"; program = "${package}/bin/gnosis-mcp"; };
@@ -51,10 +51,14 @@
     devShells.${system}.default = pkgs.mkShell {
       inputsFrom = [ package ];
       packages = with pkgs; [ cmake ninja meson pkg-config python3 nodejs xorg-server imagemagick gdb xdotool ];
-      CEF_ROOT = package.cefSdk;
+      shellHook = ''
+        export PKG_CONFIG_PATH="${package.gnosisGtk.dev}/lib/pkgconfig:''${PKG_CONFIG_PATH-}"
+        export NIX_LDFLAGS="-rpath ${pkgs.lib.getLib package.gnosisGtk}/lib ''${NIX_LDFLAGS-}"
+        export LD_LIBRARY_PATH="${pkgs.lib.getLib package.gnosisGtk}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+      '';
+      RRWEB_DIR = package.rrweb;
       UBLOCK_DIR = package.ublock;
       KEEPASSXC_DIR = package.keepassxcBrowser;
-      LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath package.cefSdk.buildInputs;
     };
   };
 }

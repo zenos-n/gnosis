@@ -23,7 +23,6 @@
 #include "config.h"
 #include "gnosis-rebrand.h"
 #include "ephy-engine-view.h"
-#include "include/cef_api_hash.h"
 
 #include <errno.h>
 #include <signal.h>
@@ -201,16 +200,8 @@ main (int   argc,
   GDesktopAppInfo *desktop_info = NULL;
   gboolean engine_initialized = FALSE;
 
-  {
-    /* Keep CEF as a direct executable dependency: its libc interceptors use
-     * RTLD_NEXT and must be loaded before libc. */
-    int subprocess;
-    if (!cef_api_hash (CEF_API_VERSION, 0))
-      return EXIT_FAILURE;
-    subprocess = ephy_engine_execute_process (argc, argv);
-    if (subprocess >= 0)
-      return subprocess;
-  }
+  if (!ephy_engine_prepare_startup ())
+    return EXIT_FAILURE;
 
 #if DEVELOPER_MODE
   g_setenv ("GSETTINGS_SCHEMA_DIR", BUILD_ROOT "/data", FALSE);
@@ -504,8 +495,8 @@ main (int   argc,
   }
   if (!g_application_get_is_remote (G_APPLICATION (ephy_shell))) {
     ephy_embed_prefs_get_settings ();
-    if (!ephy_engine_initialize (argc, argv, ephy_profile_dir (), FALSE)) {
-      g_printerr ("Could not initialize Chromium.\n");
+    if (!ephy_engine_initialize (ephy_profile_dir ())) {
+      g_printerr ("Could not initialize Brave.\n");
       goto out;
     }
     engine_initialized = TRUE;
@@ -513,7 +504,6 @@ main (int   argc,
   }
   status = g_application_run (G_APPLICATION (ephy_shell), argc, argv);
 
-  /* CEF closes asynchronously and retains the application until OnBeforeClose. */
   if (engine_initialized && !ephy_engine_prepare_shutdown ()) {
     g_printerr ("Chromium did not close its browsers; exiting without a core dump.\n");
     _exit (1);

@@ -6,7 +6,6 @@
 #include <memory>
 #include <string>
 namespace GnosisBrave {
-bool enabled();
 void configure_debug_adapters(const std::string&);
 bool adapter_enabled(const char*);
 bool adapter_overridden(const char*);
@@ -42,7 +41,7 @@ public:
   bool loading = false, can_back = false, can_forward = false;
   double progress = 0;
   std::function<void()> changed, closed, tls_changed;
-  std::function<void(bool)> fullscreen_changed;
+  std::function<void(bool)> fullscreen_changed, audio_changed;
   std::function<void(double)> zoom_changed;
   std::function<void(const std::string&, const std::string&, GdkTexture*)> favicon_changed;
   std::function<void(int, int)> popup_size_changed;
@@ -64,6 +63,7 @@ public:
   bool is_internal_page(const std::string&) const;
   bool send_page_message(const std::string&, const std::string&, const std::string&);
   void start();
+  bool firefox_sync = false;
   void set_extension_popup(bool, int owner_tab_id = -1);
   void navigate(const std::string&);
   void command(const std::string&, const std::string& = "{}", Reply = {});

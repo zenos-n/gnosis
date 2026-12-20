@@ -290,10 +290,10 @@ ephy_reader_request_begin_get_source_from_web_view (EphyReaderRequest *request,
 
 static void
 load_changed_cb (EphyEngineView     *web_view,
-                 WebKitLoadEvent    load_event,
+                 EphyEngineLoadEvent    load_event,
                  EphyReaderRequest *request)
 {
-  if (load_event == WEBKIT_LOAD_FINISHED) {
+  if (load_event == EPHY_ENGINE_LOAD_FINISHED) {
     g_clear_signal_handler (&request->load_changed_id, request->web_view);
 
     ephy_reader_request_begin_get_source_from_web_view (request, web_view);

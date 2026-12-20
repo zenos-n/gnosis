@@ -21,7 +21,7 @@
 #pragma once
 
 #include <glib-object.h>
-#include <jsc/jsc.h>
+
 #include <libsecret/secret.h>
 
 #include "ephy-password-record.h"

@@ -1,10 +1,6 @@
-#include "diagnostic-process.hpp"
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "ephy-engine-origin.h"
-#include "include/cef_api_hash.h"
 #include <initializer_list>
-#include <filesystem>
-#include "include/cef_app.h"
 
 static void origins() {
   struct Case { const char *uri, *origin; guint port; };
@@ -33,26 +29,9 @@ static void origins() {
   g_free(text);
   ephy_engine_origin_unref(origin);
 }
-NO_STACK_PROTECTOR int main(int argc, char **argv) {
-  disable_diagnostic_core_dumps();
-  if (!cef_api_hash(CEF_API_VERSION, 0)) return 1;
-  int sub = CefExecuteProcess(CefMainArgs(argc, argv), nullptr, nullptr);
-  if (sub >= 0) return sub;
-  char profile[] = "/tmp/gnosis-origin-check-XXXXXX";
-  if (!mkdtemp(profile)) return 1;
-  CefSettings settings;
-  settings.no_sandbox = true; // Isolated diagnostic, never ordinary browsing.
-  settings.windowless_rendering_enabled = true;
-  settings.external_message_pump = true;
-  CefString(&settings.root_cache_path) = profile;
-  CefString(&settings.resources_dir_path) = CEF_RESOURCE_DIR;
-  CefString(&settings.locales_dir_path) = std::string(CEF_RESOURCE_DIR) + "/locales";
-  if (!CefInitialize(CefMainArgs(argc, argv), settings, nullptr, nullptr)) return 1;
-  disable_diagnostic_core_dumps();
+int main(int argc, char **argv) {
   g_test_init(&argc, &argv, nullptr);
   g_test_add_func("/engine/origin/chromium-canonicalization", origins);
   int result = g_test_run();
-  CefShutdown();
-  std::filesystem::remove_all(profile);
   return result;
 }

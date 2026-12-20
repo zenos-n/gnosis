@@ -28,7 +28,7 @@
 #include <string.h>
 
 #include <glib/gi18n.h>
-#include <jsc/jsc.h>
+
 #include <libsoup/soup.h>
 
 #include "ephy-about-handler.h"

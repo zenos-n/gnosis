@@ -21,15 +21,3 @@ const EphyEngineFeature *ephy_engine_settings_get_features(gsize *length);
 gboolean ephy_engine_settings_get_feature_enabled(EphyEngineSettings *, const EphyEngineFeature *);
 void ephy_engine_settings_set_feature_enabled(EphyEngineSettings *, const EphyEngineFeature *, gboolean);
 G_END_DECLS
-
-#ifdef __cplusplus
-#include "include/cef_request_context.h"
-#include "include/cef_command_line.h"
-#include "include/cef_request.h"
-#include "include/cef_resource_request_handler.h"
-void ephy_engine_settings_apply_context(CefRefPtr<CefRequestContext>);
-void ephy_engine_settings_configure_command_line(CefRefPtr<CefCommandLine>);
-void ephy_engine_settings_apply_request(CefRefPtr<CefRequest>, const std::string *user_agent_override = nullptr);
-CefRefPtr<CefResourceRequestHandler> ephy_engine_settings_request_handler(CefRefPtr<CefCookieAccessFilter>,
-  CefRefPtr<CefResourceRequestHandler> next = nullptr);
-#endif

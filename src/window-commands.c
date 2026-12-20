@@ -67,7 +67,6 @@
 #include "ephy-pixbuf-utils.h"
 #include "ephy-prefs-dialog.h"
 #include "ephy-prefs.h"
-#include "ephy-privacy-report.h"
 #include "ephy-security-dialog.h"
 #include "ephy-session.h"
 #include "ephy-settings.h"
@@ -2432,8 +2431,8 @@ take_snapshot (EphyEmbed *embed,
 
   view = EPHY_GET_WEBKIT_WEB_VIEW_FROM_EMBED (embed);
   ephy_engine_web_view_get_snapshot (g_object_ref (view),
-                                WEBKIT_SNAPSHOT_REGION_FULL_DOCUMENT,
-                                WEBKIT_SNAPSHOT_OPTIONS_NONE,
+                                EPHY_ENGINE_SNAPSHOT_REGION_FULL_DOCUMENT,
+                                EPHY_ENGINE_SNAPSHOT_OPTIONS_NONE,
                                 NULL,
                                 take_snapshot_full_cb,
                                 g_filename_from_uri (file, NULL, NULL));
@@ -2719,7 +2718,7 @@ window_cmd_cut (GSimpleAction *action,
     if (!embed)
       return;
 
-    ephy_engine_web_view_execute_editing_command (EPHY_GET_WEBKIT_WEB_VIEW_FROM_EMBED (embed), WEBKIT_EDITING_COMMAND_CUT);
+    ephy_engine_web_view_execute_editing_command (EPHY_GET_WEBKIT_WEB_VIEW_FROM_EMBED (embed), EPHY_ENGINE_EDITING_COMMAND_CUT);
   }
 }
 
@@ -2741,7 +2740,7 @@ window_cmd_copy (GSimpleAction *action,
     if (!embed)
       return;
 
-    ephy_engine_web_view_execute_editing_command (EPHY_GET_WEBKIT_WEB_VIEW_FROM_EMBED (embed), WEBKIT_EDITING_COMMAND_COPY);
+    ephy_engine_web_view_execute_editing_command (EPHY_GET_WEBKIT_WEB_VIEW_FROM_EMBED (embed), EPHY_ENGINE_EDITING_COMMAND_COPY);
   }
 }
 
@@ -2763,7 +2762,7 @@ window_cmd_paste (GSimpleAction *action,
     if (!embed)
       return;
 
-    ephy_engine_web_view_execute_editing_command (EPHY_GET_WEBKIT_WEB_VIEW_FROM_EMBED (embed), WEBKIT_EDITING_COMMAND_PASTE);
+    ephy_engine_web_view_execute_editing_command (EPHY_GET_WEBKIT_WEB_VIEW_FROM_EMBED (embed), EPHY_ENGINE_EDITING_COMMAND_PASTE);
   }
 }
 
@@ -2785,7 +2784,7 @@ window_cmd_paste_as_plain_text (GSimpleAction *action,
     if (!embed)
       return;
 
-    ephy_engine_web_view_execute_editing_command (EPHY_GET_WEBKIT_WEB_VIEW_FROM_EMBED (embed), WEBKIT_EDITING_COMMAND_PASTE_AS_PLAIN_TEXT);
+    ephy_engine_web_view_execute_editing_command (EPHY_GET_WEBKIT_WEB_VIEW_FROM_EMBED (embed), EPHY_ENGINE_EDITING_COMMAND_PASTE_AS_PLAIN_TEXT);
   }
 }
 
@@ -3568,15 +3567,6 @@ window_cmd_switch_new_tab (GSimpleAction *action,
   ephy_window_switch_to_new_tab (window);
 }
 
-void
-window_cmd_privacy_report (GSimpleAction *action,
-                           GVariant      *parameter,
-                           gpointer       user_data)
-{
-  EphyWindow *window = user_data;
-
-  ephy_privacy_report_show (window);
-}
 
 void
 window_cmd_passwords (GSimpleAction *action,
@@ -3621,30 +3611,4 @@ window_cmd_security_and_permissions (GSimpleAction *action,
   security_dialog = ephy_security_dialog_new (address, certificate, tls_errors, security_level);
 
   adw_dialog_present (ADW_DIALOG (security_dialog), GTK_WIDGET (window));
-}
-
-void
-window_cmd_generate_password (GSimpleAction *action,
-                              GVariant      *parameter,
-                              gpointer       user_data)
-{
-  EphyWindow *window = user_data;
-  EphyEmbed *embed;
-  EphyEngineView *web_view;
-  g_autoptr (WebKitUserMessage) message = NULL;
-  guint64 frame_id;
-
-  if (!parameter)
-    return;
-
-  frame_id = g_variant_get_uint64 (parameter);
-
-  embed = ephy_embed_container_get_active_child (EPHY_EMBED_CONTAINER (window));
-  if (!embed)
-    return;
-
-  web_view = EPHY_GET_WEBKIT_WEB_VIEW_FROM_EMBED (embed);
-  message = webkit_user_message_new ("PasswordManager.GeneratePassword",
-                                     g_variant_new_uint64 (frame_id));
-  ephy_engine_web_view_send_message_to_page (web_view, g_steal_pointer (&message), NULL, NULL, NULL);
 }

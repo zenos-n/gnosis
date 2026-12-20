@@ -73,7 +73,6 @@ glib_requirement = '>= 2.84.0'
 gtk_requirement = '>= 4.21.0'
 libadwaita_requirement = '>= 1.8.alpha'
 nettle_requirement = '>= 3.4'
-webkitgtk_requirement = '>= 2.43.4'
 
 conf.set('GLIB_VERSION_MIN_REQUIRED', 'GLIB_VERSION_2_84')
 conf.set('GLIB_VERSION_MAX_ALLOWED', 'GLIB_VERSION_2_84')
@@ -105,20 +104,11 @@ nettle_dep = dependency('nettle', version: nettle_requirement)
 portal_dep = dependency('libportal-gtk4', version: '>= 0.6')
 pwquality_dep = dependency('pwquality')
 sqlite3_dep = dependency('sqlite3', version: '>= 3.22')
-webkitgtk_dep = dependency('webkitgtk-6.0', version: webkitgtk_requirement)
 
 if granite_dep.found()
   conf.set('USE_GRANITE', 1)
 endif
 
-webkit_revision = webkitgtk_dep.get_variable(pkgconfig: 'revision', default_value: '')
-if webkit_revision == 'tarball'
-  webkit_revision = ''
-elif webkit_revision != ''
-  template = ' (@0@)'
-  webkit_revision = template.format(webkit_revision)
-endif
-conf.set_quoted('WEBKIT_REVISION', webkit_revision)
 
 config_h = declare_dependency(
   sources: vcs_tag(

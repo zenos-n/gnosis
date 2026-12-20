@@ -42,27 +42,16 @@ typedef struct {
 /* FIXME: Refactor this code to remove the need of those globals */
 static EphyEngineSettings *engine_settings = NULL;
 static GFileMonitor *user_style_sheet_monitor = NULL;
-static WebKitUserStyleSheet *style_sheet = NULL;
 static GFileMonitor *user_javascript_monitor = NULL;
-static WebKitUserScript *javascript = NULL;
 static char *user_style_source = NULL;
 static char *user_script_source = NULL;
-static GList *ucm_list = NULL;
 
 static void
-update_user_style_on_all_ucm (void)
+update_user_style (void)
 {
-  GList *list = NULL;
 
-  ephy_engine_set_user_stylesheet (style_sheet ? user_style_source : NULL);
+  ephy_engine_set_user_stylesheet (user_style_source);
 
-  for (list = ucm_list; list; list = list->next) {
-    WebKitUserContentManager *ucm = list->data;
-
-    webkit_user_content_manager_remove_all_style_sheets (ucm);
-    if (style_sheet)
-      webkit_user_content_manager_add_style_sheet (ucm, style_sheet);
-  }
 }
 
 static void
@@ -72,18 +61,14 @@ user_style_sheet_output_stream_splice_cb (GOutputStream *output_stream,
 {
   gssize bytes;
 
-  g_clear_pointer (&style_sheet, webkit_user_style_sheet_unref);
 
   bytes = g_output_stream_splice_finish (output_stream, result, NULL);
   g_clear_pointer (&user_style_source, g_free);
   if (bytes > 0 && g_settings_get_boolean (EPHY_SETTINGS_WEB, EPHY_PREFS_WEB_ENABLE_USER_CSS)) {
     user_style_source = g_strndup (g_memory_output_stream_get_data (G_MEMORY_OUTPUT_STREAM (output_stream)), bytes);
-    style_sheet = webkit_user_style_sheet_new (user_style_source,
-                                               WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES, WEBKIT_USER_STYLE_LEVEL_USER,
-                                               NULL, NULL);
   }
 
-  update_user_style_on_all_ucm ();
+  update_user_style ();
 
   g_object_unref (output_stream);
 }
@@ -140,10 +125,10 @@ engine_pref_callback_user_stylesheet (GSettings  *settings,
     g_clear_object (&user_style_sheet_monitor);
   }
 
-  g_clear_pointer (&style_sheet, webkit_user_style_sheet_unref);
+  g_clear_pointer (&user_style_source, g_free);
 
   if (!value) {
-    update_user_style_on_all_ucm ();
+    update_user_style ();
     return;
   }
 
@@ -163,19 +148,11 @@ engine_pref_callback_user_stylesheet (GSettings  *settings,
 }
 
 static void
-update_user_javascript_on_all_ucm (void)
+update_user_javascript (void)
 {
-  GList *list = NULL;
 
-  ephy_engine_set_user_javascript (javascript ? user_script_source : NULL);
+  ephy_engine_set_user_javascript (user_script_source);
 
-  for (list = ucm_list; list; list = list->next) {
-    WebKitUserContentManager *ucm = list->data;
-
-    webkit_user_content_manager_remove_all_scripts (ucm);
-    if (javascript)
-      webkit_user_content_manager_add_script (ucm, javascript);
-  }
 }
 
 static void
@@ -185,18 +162,14 @@ user_javascript_output_stream_splice_cb (GOutputStream *output_stream,
 {
   gssize bytes;
 
-  g_clear_pointer (&javascript, webkit_user_script_unref);
 
   bytes = g_output_stream_splice_finish (output_stream, result, NULL);
   g_clear_pointer (&user_script_source, g_free);
   if (bytes > 0 && g_settings_get_boolean (EPHY_SETTINGS_WEB, EPHY_PREFS_WEB_ENABLE_USER_JS)) {
     user_script_source = g_strndup (g_memory_output_stream_get_data (G_MEMORY_OUTPUT_STREAM (output_stream)), bytes);
-    javascript = webkit_user_script_new (user_script_source,
-                                         WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_END,
-                                         NULL, NULL);
   }
 
-  update_user_javascript_on_all_ucm ();
+  update_user_javascript ();
 
   g_object_unref (output_stream);
 }
@@ -253,10 +226,10 @@ engine_pref_callback_user_javascript (GSettings  *settings,
     g_clear_object (&user_javascript_monitor);
   }
 
-  g_clear_pointer (&javascript, webkit_user_script_unref);
+  g_clear_pointer (&user_script_source, g_free);
 
   if (!value) {
-    update_user_javascript_on_all_ucm ();
+    update_user_javascript ();
     return;
   }
 
@@ -597,30 +570,4 @@ ephy_embed_prefs_get_settings (void)
   static GOnce once_init = G_ONCE_INIT;
 
   return g_once (&once_init, ephy_embed_prefs_init, NULL);
-}
-
-void
-ephy_embed_prefs_apply_user_style (WebKitUserContentManager *ucm)
-{
-  if (style_sheet)
-    webkit_user_content_manager_add_style_sheet (ucm, style_sheet);
-}
-
-void
-ephy_embed_prefs_apply_user_javascript (WebKitUserContentManager *ucm)
-{
-  if (javascript)
-    webkit_user_content_manager_add_script (ucm, javascript);
-}
-
-void
-ephy_embed_prefs_register_ucm (WebKitUserContentManager *ucm)
-{
-  ucm_list = g_list_append (ucm_list, ucm);
-}
-
-void
-ephy_embed_prefs_unregister_ucm (WebKitUserContentManager *ucm)
-{
-  ucm_list = g_list_remove (ucm_list, ucm);
 }

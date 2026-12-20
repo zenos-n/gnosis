@@ -10,6 +10,7 @@
 #include <glib-unix.h>
 #include <gio/gio.h>
 #include <json-glib/json-glib.h>
+#include <openssl/evp.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
@@ -967,6 +968,21 @@ static void download_begin(void *handler, void *frame, void *item) {
 #include "native-close.inc"
 #include "native-content-color.inc"
 
+/* Verify the entire ELF on every launch. EVP selects the CPU's accelerated
+ * SHA-256 implementation when available. Keep the mapping only for the digest. */
+static gboolean browser_digest_matches(void) {
+  g_autoptr(GMappedFile) file = g_mapped_file_new("/proc/self/exe", FALSE, NULL);
+  unsigned char digest[EVP_MAX_MD_SIZE];
+  unsigned int length;
+  if (!file || !EVP_Digest(g_mapped_file_get_contents(file), g_mapped_file_get_length(file),
+                           digest, &length, EVP_sha256(), NULL) || length != 32)
+    return FALSE;
+  char hex[65];
+  for (unsigned int i = 0; i < length; ++i)
+    g_snprintf(hex + 2 * i, 3, "%02x", digest[i]);
+  return !strcmp(hex, UI_BINARY_SHA256) || !strcmp(hex, UI_NATIVE_SCROLLBAR_BINARY_SHA256);
+}
+
 __attribute__((constructor)) static void initialize(void) {
   /* Only the browser ELF is preloaded by our private runtime launcher. */
   void *main = dlsym(RTLD_DEFAULT, "ChromeMain");
@@ -990,11 +1006,7 @@ __attribute__((constructor)) static void initialize(void) {
   pid_t owner = getppid();
   if (owner == 1 || prctl(PR_SET_PDEATHSIG, SIGTERM) || getppid() != owner)
     _exit(1);
-  g_autoptr(GError) error = NULL;
-  g_autoptr(GMappedFile) file = g_mapped_file_new("/proc/self/exe", FALSE, &error);
-  g_autofree char *hash = file ? g_compute_checksum_for_data(G_CHECKSUM_SHA256,
-    (const guchar *)g_mapped_file_get_contents(file), g_mapped_file_get_length(file)) : NULL;
-  if (!hash || (strcmp(hash, UI_BINARY_SHA256) && strcmp(hash, UI_NATIVE_SCROLLBAR_BINARY_SHA256)) || !matches(UI_SHOW_TAIL_RVA, UI_SHOW_TAIL_BYTES) ||
+  if (!browser_digest_matches() || !matches(UI_SHOW_TAIL_RVA, UI_SHOW_TAIL_BYTES) ||
       !matches(UI_AUTHENTICATOR_SHOW_RVA, UI_AUTHENTICATOR_SHOW_BYTES) ||
       !matches(UI_AUTHENTICATOR_CONSTRUCT_RVA, UI_AUTHENTICATOR_CONSTRUCT_BYTES) ||
       !matches(UI_AUTHENTICATOR_UPDATE_RVA, UI_AUTHENTICATOR_UPDATE_BYTES) ||

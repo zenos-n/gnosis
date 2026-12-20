@@ -12,6 +12,7 @@ enums = gnome.mkenums_simple('ephy-lib-type-builtins',
 )
 
 libephymisc_sources = [
+  engine_resource,
   'gnosis-rebrand.c',
   'contrib/dzl-fuzzy-mutable-index.c',
   'contrib/dzl-suggestion.c',
@@ -74,7 +75,6 @@ libephymisc_deps = [
   m_dep,
   portal_dep,
   sqlite3_dep,
-  webkitgtk_dep
 ]
 
 libephymisc_includes = include_directories(
@@ -90,8 +90,7 @@ libephymisc = shared_library('ephymisc',
   include_directories: libephymisc_includes,
   install: true,
   install_dir: pkglibdir,
-  build_rpath: meson.project_build_root() / 'engine',
-  install_rpath: pkglibdir + ':' + pkglibdir / 'cef'
+  install_rpath: pkglibdir
 )
 
 ephymisc_dep = declare_dependency(

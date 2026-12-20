@@ -88,32 +88,6 @@ static void ephy_engine_settings_class_init(EphyEngineSettingsClass *klass) {
   properties[FEATURES] = g_param_spec_variant("feature-overrides", nullptr, nullptr, G_VARIANT_TYPE("a{sb}"), nullptr, flags);
   g_object_class_install_properties(object, N_PROPERTIES, properties);
 }
-void ephy_engine_settings_apply_request(CefRefPtr<CefRequest> request, const std::string *override_agent) {
-  // CEF can retain the initial language header after profile preferences change.
-  std::lock_guard lock(request_mutex);
-  const auto& agent = override_agent ? *override_agent : request_agent;
-  if (!agent.empty() && valid_header(agent.c_str())) request->SetHeaderByName("User-Agent", agent, true);
-  if (!request_languages.empty()) request->SetHeaderByName("Accept-Language", request_languages, true);
-}
-namespace {
-class SettingsRequestHandler final : public CefResourceRequestHandler {
-public:
-  SettingsRequestHandler(CefRefPtr<CefCookieAccessFilter> filter, CefRefPtr<CefResourceRequestHandler> next)
-    : filter_(filter), next_(next) {}
-  CefRefPtr<CefCookieAccessFilter> GetCookieAccessFilter(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefRefPtr<CefRequest>) override { return filter_; }
-private:
-  cef_return_value_t OnBeforeResourceLoad(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request,
-                                         CefRefPtr<CefCallback> callback) override {
-    ephy_engine_settings_apply_request(request);
-    return next_ ? next_->OnBeforeResourceLoad(browser, frame, request, callback) : RV_CONTINUE;
-  }
-  CefRefPtr<CefCookieAccessFilter> filter_;
-  CefRefPtr<CefResourceRequestHandler> next_;
-  IMPLEMENT_REFCOUNTING(SettingsRequestHandler);
-};
-}
-CefRefPtr<CefResourceRequestHandler> ephy_engine_settings_request_handler(CefRefPtr<CefCookieAccessFilter> filter,
-  CefRefPtr<CefResourceRequestHandler> next) { return new SettingsRequestHandler(filter, next); }
 static void publish_native_preferences(EphyEngineSettings* settings) {
   g_autoptr(JsonObject) root = json_object_new();
   auto* fonts = json_object_new(); json_object_set_object_member(root, "fonts", fonts);
@@ -141,7 +115,6 @@ static void ephy_engine_settings_init(EphyEngineSettings *settings) {
   }
   g_signal_connect(settings, "notify", G_CALLBACK(+[](GObject* object, GParamSpec *spec, gpointer) {
     publish_native_preferences(EPHY_ENGINE_SETTINGS(object));
-    ephy_engine_sessions_preferences_changed();
     ephy_engine_views_preferences_changed(spec->name);
   }), nullptr);
 }
@@ -158,39 +131,6 @@ gboolean ephy_engine_settings_get_hardware_acceleration() {
 char *ephy_engine_settings_dup_user_agent() {
   return g_value_dup_string(&ephy_engine_settings_get_default()->values[USER_AGENT]);
 }
-void ephy_engine_settings_apply_context(CefRefPtr<CefRequestContext> context) {
-  auto *settings = ephy_engine_settings_get_default();
-  auto set = [&](const char *name, CefRefPtr<CefValue> value) {
-    CefString error;
-    if (!context->SetPreference(name, value, error))
-      g_warning("Could not apply Chromium preference %s: %s", name, error.ToString().c_str());
-  };
-  for (const auto& [id, name] : {
-    std::pair{STANDARD, "webkit.webprefs.fonts.standard.Zyyy"}, {SERIF, "webkit.webprefs.fonts.serif.Zyyy"},
-    {SANS, "webkit.webprefs.fonts.sansserif.Zyyy"}, {MONOSPACE, "webkit.webprefs.fonts.fixed.Zyyy"},
-    {FONT_SIZE, "webkit.webprefs.default_font_size"}, {FIXED_SIZE, "webkit.webprefs.default_fixed_font_size"},
-    {MIN_SIZE, "webkit.webprefs.minimum_font_size"}, {ENCODING, "intl.charset_default"},
-    {SPELL_CHECK, "browser.enable_spellchecking"}, {CARET, "settings.a11y.caretbrowsing.enabled"}}) {
-    const auto *input = &settings->values[id];
-    auto value = CefValue::Create();
-    if (G_VALUE_HOLDS_STRING(input)) value->SetString(g_value_get_string(input));
-    else if (G_VALUE_HOLDS_UINT(input)) value->SetInt(g_value_get_uint(input));
-    else value->SetBool(g_value_get_boolean(input));
-    set(name, value);
-  }
-  auto **languages = static_cast<char**>(g_value_get_boxed(&settings->values[LANGUAGES]));
-  if (languages && *languages) {
-    char *joined = g_strjoinv(",", languages);
-    auto value = CefValue::Create(); value->SetString(joined); g_free(joined);
-    set("intl.selected_languages", value);
-    set("intl.accept_languages", value);
-    auto dictionaries = CefListValue::Create();
-    for (unsigned i = 0; languages[i]; ++i) dictionaries->SetString(i, languages[i]);
-    value = CefValue::Create(); value->SetList(dictionaries);
-    set("spellcheck.dictionaries", value);
-  }
-}
-
 static const EphyEngineFeature features[] = {
   {"webgl", "WebGL", "Graphics", "Hardware accelerated 3D graphics. Changes take effect after restarting Gnosis.", true, nullptr, "disable-webgl", nullptr},
   {"webgpu", "WebGPU", "Graphics", "GPU rendering and compute. Changes take effect after restarting Gnosis.", true, nullptr, nullptr, "WebGPUService"},
@@ -220,22 +160,4 @@ void ephy_engine_settings_set_feature_enabled(EphyEngineSettings *settings, cons
   auto *value = g_variant_ref_sink(g_variant_builder_end(&overrides));
   g_object_set(settings, "feature-overrides", value, nullptr);
   g_variant_unref(value);
-}
-void ephy_engine_settings_configure_command_line(CefRefPtr<CefCommandLine> command) {
-  auto *settings = ephy_engine_settings_get_default();
-  auto disabled = command->GetSwitchValue("disable-features").ToString();
-  command->AppendSwitchWithValue("disable-features", disabled + (disabled.empty() ? "" : ",") + "MediaRouter");
-  if (!ephy_engine_settings_get_hardware_acceleration()) {
-    command->AppendSwitch("disable-gpu");
-    command->AppendSwitch("disable-gpu-compositing");
-  }
-  for (const auto& feature : features) {
-    bool enabled = ephy_engine_settings_get_feature_enabled(settings, &feature);
-    if (auto *name = enabled ? feature.enable_switch : feature.disable_switch) command->AppendSwitch(name);
-    if (feature.feature_flag) {
-      const char *option = enabled ? "enable-features" : "disable-features";
-      auto list = command->GetSwitchValue(option).ToString();
-      command->AppendSwitchWithValue(option, list + (list.empty() ? "" : ",") + feature.feature_flag);
-    }
-  }
 }

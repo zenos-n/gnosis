@@ -20,7 +20,6 @@ public:
   };
   explicit Extensions(std::string data);
   std::vector<Extension> installed;
-  std::string load_paths() const;
   Extension inspect(const std::string& path) const;
   static Extension read_manifest(const std::string& path);
   const std::string& directory() const { return directory_; }

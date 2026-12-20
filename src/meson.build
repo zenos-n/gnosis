@@ -61,7 +61,6 @@ libephymain_sources = [
   'ephy-mouse-gesture-controller.c',
   'ephy-page-menu-button.c',
   'ephy-passwords-view.c',
-  'ephy-privacy-report.c',
   'ephy-security-dialog.c',
   'ephy-session.c',
   'ephy-shell.c',
@@ -130,7 +129,6 @@ blueprints = custom_target('blueprints',
     'resources/gtk/prefs-lang-dialog.blp',
     'resources/gtk/prefs-privacy-page.blp',
     'resources/gtk/prefs-search-engine-page.blp',
-    'resources/gtk/privacy-report.blp',
     'resources/gtk/search-engine-listbox.blp',
     'resources/gtk/search-engine-row.blp',
     'resources/gtk/security-dialog.blp',
@@ -161,7 +159,6 @@ libephymain_deps = [
   libadwaita_dep,
   libsoup_dep,
   portal_dep,
-  webkitgtk_dep,
 ]
 
 libephymain_includes = include_directories(
@@ -171,7 +168,6 @@ libephymain_includes = include_directories(
   'bookmarks',
   'preferences',
   'webextension',
-  'webextension/api',
 )
 
 libephymain = shared_library('ephymain',
@@ -181,7 +177,7 @@ libephymain = shared_library('ephymain',
   include_directories: libephymain_includes,
   install: true,
   install_dir: pkglibdir,
-  install_rpath: pkglibdir + ':' + pkglibdir / 'cef'
+  install_rpath: pkglibdir
 )
 
 ephymain_dep = declare_dependency(
@@ -197,7 +193,7 @@ ephy_profile_migrator = executable('ephy-profile-migrator',
   dependencies: ephymain_dep,
   install: true,
   install_dir: pkglibexecdir,
-  install_rpath: pkglibdir + ':' + pkglibdir / 'cef'
+  install_rpath: pkglibdir
 )
 
 
@@ -218,7 +214,7 @@ executable('epiphany-search-provider',
   dependencies: ephymain_dep,
   install: true,
   install_dir: libexecdir,
-  install_rpath: pkglibdir + ':' + pkglibdir / 'cef'
+  install_rpath: pkglibdir
 )
 
 webapp_codegen = gnome.gdbus_codegen('ephy-webapp-provider-generated',
@@ -238,7 +234,7 @@ executable('epiphany-webapp-provider',
   dependencies: ephymain_dep,
   install: true,
   install_dir: libexecdir,
-  install_rpath: pkglibdir + ':' + pkglibdir / 'cef'
+  install_rpath: pkglibdir
 )
 
 gresource_conf = configuration_data()
@@ -268,9 +264,7 @@ epiphany_sources = [
 
 epiphany = executable('gnosis',
   epiphany_sources,
-  include_directories: include_directories(get_option('cef_root')),
-  dependencies: [cef_dep, ephymain_dep],
-  build_rpath: meson.project_build_root() / 'engine',
+  dependencies: [ephymain_dep],
   install: true,
-  install_rpath: pkglibdir + ':' + pkglibdir / 'cef'
+  install_rpath: pkglibdir
 )

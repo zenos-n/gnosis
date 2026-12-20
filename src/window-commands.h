@@ -239,9 +239,6 @@ void window_cmd_import_passwords                (GSimpleAction *action,
 void window_cmd_switch_new_tab                  (GSimpleAction *action,
                                                  GVariant      *parameter,
                                                  gpointer       user_data);
-void window_cmd_privacy_report                  (GSimpleAction *action,
-                                                 GVariant      *parameter,
-                                                 gpointer       user_data);
 void window_cmd_passwords                       (GSimpleAction *action,
                                                  GVariant      *parameter,
                                                  gpointer       user_data);
@@ -252,9 +249,6 @@ void window_cmd_close_all_tabs                  (GSimpleAction *action,
                                                  GVariant      *parameter,
                                                  gpointer       user_data);
 void window_cmd_security_and_permissions        (GSimpleAction *action,
-                                                 GVariant      *parameter,
-                                                 gpointer       user_data);
-void window_cmd_generate_password               (GSimpleAction *action,
                                                  GVariant      *parameter,
                                                  gpointer       user_data);
 G_END_DECLS

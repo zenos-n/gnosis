@@ -72,7 +72,6 @@ std::string document_adapter_source() {
 }
 int ignore_x_error(Display*, XErrorEvent*) { return 0; }
 }
-bool enabled() { return g_strcmp0(g_getenv("GNOSIS_ENGINE"), "brave") == 0; }
 bool composited() { return g_strcmp0(g_getenv("GNOSIS_SURFACE"), "x11") != 0; }
 std::string quote(const std::string& value) {
   auto* node = json_node_new(JSON_NODE_VALUE); json_node_set_string(node, value.c_str());
@@ -539,7 +538,7 @@ public:
       g_subprocess_launcher_unsetenv(launcher, "WAYLAND_SOCKET");
       g_subprocess_launcher_unsetenv(launcher, "DISPLAY");
     }
-    for (const char* name : {"LD_LIBRARY_PATH", "LD_PRELOAD", "CEF_ROOT"}) g_subprocess_launcher_unsetenv(launcher, name);
+    for (const char* name : {"LD_LIBRARY_PATH", "LD_PRELOAD"}) g_subprocess_launcher_unsetenv(launcher, name);
     const bool first = !launched;
     g_subprocess_launcher_set_stdout_file_path(launcher, (profile + (first ? "/stdout.log" : "/launcher-stdout.log")).c_str());
     g_subprocess_launcher_set_stderr_file_path(launcher, (profile + (first ? "/stderr.log" : "/launcher-stderr.log")).c_str());
@@ -1784,6 +1783,22 @@ void Page::attach() {
       command("Page.addScriptToEvaluateOnNewDocument", "{\"worldName\":\"GnosisDocumentMetadata\",\"source\":" + quote(popup_script) + "}");
   }
   command("Runtime.addBinding", "{\"name\":\"__gnosisNativeMessage\"}");
+  if (firefox_sync) {
+    // Limit the WebChannel bridge to the dedicated sign-in tab and top-level account origin.
+    const char* channel = R"JS((()=>{
+      if (window !== top || location.origin !== 'https://accounts.firefox.com') return;
+      const send = globalThis.__gnosisNativeMessage;
+      window.addEventListener('WebChannelMessageToChrome', ({type, detail}) =>
+        send(JSON.stringify({name:'fxa',payload:{type,detail}})));
+      document.addEventListener('click', event => {
+        if (event.isTrusted && event.target.id === 'open-webmail' && event.target.href?.startsWith('https://')) {
+          event.preventDefault();
+          window.open(event.target.href, '_blank', 'noopener');
+        }
+      });
+    })())JS";
+    command("Page.addScriptToEvaluateOnNewDocument", "{\"source\":" + quote(channel) + "}");
+  }
   const std::string script = "(()=>{const send=globalThis.__gnosisNativeMessage;delete globalThis.__gnosisNativeMessage;if(location.origin!==" + quote(state_->internal_origin) + R"JS(||window!==top)return;
     const events=new EventTarget();
     Object.defineProperty(globalThis,'Gnosis',{value:Object.freeze({
@@ -2153,7 +2168,9 @@ void Page::handle(const std::string& method, JsonObject* params, bool frame_even
       state_->metadata_unique[id] = text(context, "uniqueId");
       if (!frame_event) state_->menu_sessions[id] = session;
     }
-    if (context && aux && std::string(text(context, "origin")) == state_->internal_origin &&
+    if (context && aux && !frame_event &&
+        (std::string(text(context, "origin")) == state_->internal_origin ||
+         (firefox_sync && std::string(text(context, "origin")) == "https://accounts.firefox.com")) &&
         std::string(text(aux, "frameId")) == state_->main_frame && json_object_get_boolean_member_with_default(aux, "isDefault", false)) {
       state_->context_id = json_object_get_int_member(context, "id"); state_->context_unique = text(context, "uniqueId");
     }
@@ -2165,6 +2182,10 @@ void Page::handle(const std::string& method, JsonObject* params, bool frame_even
       g_autoptr(JsonParser) parser = json_parser_new();
       if (json_parser_load_from_data(parser,payload.data(),payload.size(),nullptr) && JSON_NODE_HOLDS_OBJECT(json_parser_get_root(parser))) {
         auto* value = json_node_get_object(json_parser_get_root(parser));
+        if (std::string(text(value, "kind")) == "media" && metadata_context->second == state_->main_frame) {
+          if (audio_changed) audio_changed(json_object_get_boolean_member_with_default(value, "playing", false));
+          return;
+        }
         if (std::string(text(value, "kind")) == "activity") {
           if (state_->close_approved || state_->close_callback) cancel_close();
           return;
@@ -2251,7 +2272,8 @@ void Page::handle(const std::string& method, JsonObject* params, bool frame_even
         show_context_menu(json_node_get_object(json_parser_get_root(parser)), json_object_get_int_member(params,"executionContextId"));
       return;
     }
-    if (std::string(text(params, "name")) == "__gnosisNativeMessage" && is_internal_page(uri) &&
+    if (!frame_event && std::string(text(params, "name")) == "__gnosisNativeMessage" &&
+        (is_internal_page(uri) || (firefox_sync && uri.starts_with("https://accounts.firefox.com/"))) &&
         state_->context_id != 0 && json_object_get_int_member_with_default(params, "executionContextId", 0) == state_->context_id &&
         !state_->context_unique.empty() && payload.size() <= 1048576 && page_message) {
       g_autoptr(JsonParser) parser = json_parser_new();
@@ -3828,7 +3850,7 @@ void Page::close() {
   dismiss_context_menu();
   if (s.keys) { gtk_widget_remove_controller(s.content, s.keys); s.keys = nullptr; }
   changed = {}; closed = {}; failed = {}; navigation_started = {}; open_uri = {}; create_popup = {}; popup_ready = {}; load_finished = {}; tls_changed = {}; fullscreen_changed = {}; zoom_changed = {}; favicon_changed = {}; event = {}; sharing_event = {}; sharing_fetch = {};
-  popup_size_changed = {};
+  popup_size_changed = {}; audio_changed = {};
   if (s.timer) { g_source_remove(s.timer); s.timer = 0; }
   if (s.surface) {
     g_signal_handlers_disconnect_by_data(s.surface, this);

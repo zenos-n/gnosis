@@ -21,7 +21,7 @@
 #pragma once
 #include "ephy-engine-scheme.h"
 
-#include <webkit/webkit.h>
+#include <gtk/gtk.h>
 
 G_BEGIN_DECLS
 

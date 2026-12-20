@@ -33,7 +33,6 @@
 
 #include "ephy-about-handler.h"
 #include "ephy-debug.h"
-#include "ephy-embed-autofill.h"
 #include "ephy-embed-container.h"
 #include "ephy-embed-prefs.h"
 #include "ephy-embed-shell.h"
@@ -438,18 +437,6 @@ password_form_banner_response_cb (AdwBanner *self,
   adw_banner_set_revealed (self, FALSE);
 }
 
-void
-ephy_web_view_autofill (EphyWebView            *view,
-                        guint64                 frame_id,
-                        const char             *selector,
-                        EphyAutofillFillChoice  fill_choice)
-{
-  g_assert (EPHY_IS_WEB_VIEW (view));
-
-  ephy_engine_web_view_send_message_to_page (EPHY_ENGINE_VIEW (view),
-                                        webkit_user_message_new ("EphyAutofill.Fill", g_variant_new ("(tsi)", frame_id, selector, (gint32)fill_choice)),
-                                        view->cancellable, NULL, NULL);
-}
 
 static void
 password_form_focused_cb (EphyEmbedShell *shell,
@@ -952,33 +939,6 @@ tls_info_changed_cb (EphyWebView *view,
 }
 
 static void
-tls_error_page_message_received_cb (EphyEngineView           *engine_view,
-                                    JsonNode                 *message,
-                                    EphyWebView              *view)
-{
-  g_autoptr (EphyEngineSession) session = NULL;
-  g_autoptr (GUri) uri = NULL;
-  double page_id;
-
-  page_id = ephy_json_node_get_double (message);
-  if (ephy_engine_web_view_get_page_id (EPHY_ENGINE_VIEW (view)) != page_id)
-    return;
-
-  if (view->error_page != EPHY_WEB_VIEW_ERROR_INVALID_TLS_CERTIFICATE ||
-      !G_IS_TLS_CERTIFICATE (view->certificate) || !view->tls_error_failing_uri)
-    return;
-
-  uri = g_uri_parse (view->tls_error_failing_uri, G_URI_FLAGS_PARSE_RELAXED, NULL);
-  if (!uri || !g_uri_get_host (uri))
-    return;
-  g_object_get (engine_view, "network-session", &session, NULL);
-  ephy_engine_session_allow_tls_certificate_for_host (session,
-                                                    view->certificate,
-                                                    g_uri_get_host (uri));
-  ephy_web_view_load_url (view, ephy_web_view_get_address (view));
-}
-
-static void
 reload_page_message_received_cb (EphyEngineView           *engine_view,
                                  JsonNode                 *message,
                                  EphyWebView              *view)
@@ -1115,11 +1075,6 @@ ephy_web_view_register_message_handler (EphyWebView                    *view,
     return;
 
   switch (handler) {
-    case EPHY_WEB_VIEW_TLS_ERROR_PAGE_MESSAGE_HANDLER:
-      ephy_engine_web_view_register_page_message_handler (engine_view, "tlsErrorPage");
-      g_signal_connect_object (view, "page-message::tlsErrorPage",
-                               G_CALLBACK (tls_error_page_message_received_cb), view, G_CONNECT_DEFAULT);
-      break;
     case EPHY_WEB_VIEW_RELOAD_PAGE_MESSAGE_HANDLER:
       ephy_engine_web_view_register_page_message_handler (engine_view, "reloadPage");
       g_signal_connect_object (view, "page-message::reloadPage",
@@ -1145,10 +1100,6 @@ unregister_message_handlers (EphyWebView *view)
 {
   EphyEngineView *engine_view = EPHY_ENGINE_VIEW (view);
 
-  if (view->message_handlers_to_unregister & EPHY_WEB_VIEW_TLS_ERROR_PAGE_MESSAGE_HANDLER) {
-    ephy_engine_web_view_unregister_page_message_handler (engine_view, "tlsErrorPage");
-    g_signal_handlers_disconnect_by_func (view, tls_error_page_message_received_cb, view);
-  }
   if (view->message_handlers_to_unregister & EPHY_WEB_VIEW_RELOAD_PAGE_MESSAGE_HANDLER) {
     ephy_engine_web_view_unregister_page_message_handler (engine_view, "reloadPage");
     g_signal_handlers_disconnect_by_func (view, reload_page_message_received_cb, view);
@@ -1319,7 +1270,7 @@ history_visit_added_cb (EphyHistoryService *history,
 
 static void
 load_changed_cb (EphyEngineView   *web_view,
-                 WebKitLoadEvent  load_event,
+                 EphyEngineLoadEvent  load_event,
                  gpointer         user_data)
 {
   EphyWebView *view = EPHY_WEB_VIEW (web_view);
@@ -1328,11 +1279,11 @@ load_changed_cb (EphyEngineView   *web_view,
   g_object_freeze_notify (object);
 
   /* Warning: the URI property may remain set to the URI of the
-   * previously-loaded page until WEBKIT_LOAD_COMMITTED! During
-   * WEBKIT_LOAD_STARTED, it may or may not match the URI being loaded.
+   * previously-loaded page until EPHY_ENGINE_LOAD_COMMITTED! During
+   * EPHY_ENGINE_LOAD_STARTED, it may or may not match the URI being loaded.
    */
   switch (load_event) {
-    case WEBKIT_LOAD_STARTED: {
+    case EPHY_ENGINE_LOAD_STARTED: {
       /* Old discovery rows must disappear even if the new document has no
        * engines or fails to load. Pending replies are bound to its resource. */
       g_list_store_remove_all (view->opensearch_engines);
@@ -1361,9 +1312,9 @@ load_changed_cb (EphyEngineView   *web_view,
                                                 EPHY_WEB_VIEW_REGISTER_MESSAGE_HANDLER_FOR_CURRENT_PAGE);
       break;
     }
-    case WEBKIT_LOAD_REDIRECTED:
+    case EPHY_ENGINE_LOAD_REDIRECTED:
       break;
-    case WEBKIT_LOAD_COMMITTED: {
+    case EPHY_ENGINE_LOAD_COMMITTED: {
       EphyEngineResponse *response = ephy_engine_web_resource_get_response (ephy_engine_web_view_get_main_resource (web_view));
       const char *uri;
       if (response)
@@ -1392,7 +1343,7 @@ load_changed_cb (EphyEngineView   *web_view,
         else
           history_uri = g_strdup (uri);
 
-        /* CEF can deliver the title before the URL exists. Insert it atomically
+        /* Brave can deliver the title before the URL exists. Insert it atomically
          * with the visit instead of queuing a higher-priority title update. */
         visit = ephy_history_page_visit_new (history_uri, g_get_real_time (), view->visit_type);
         if (title && *title)
@@ -1414,7 +1365,7 @@ load_changed_cb (EphyEngineView   *web_view,
       restore_zoom_level (view, uri);
       break;
     }
-    case WEBKIT_LOAD_FINISHED:
+    case EPHY_ENGINE_LOAD_FINISHED:
       on_document_loaded_cb (web_view);
       g_clear_pointer (&view->reader_html, g_free);
       g_clear_pointer (&view->reader_uri, g_free);
@@ -2061,7 +2012,7 @@ ephy_web_view_load_error_page (EphyWebView          *view,
 
 static gboolean
 load_failed_cb (EphyEngineView   *web_view,
-                WebKitLoadEvent  load_event,
+                EphyEngineLoadEvent  load_event,
                 const char      *uri,
                 GError          *error,
                 gpointer         user_data)
@@ -2071,7 +2022,7 @@ load_failed_cb (EphyEngineView   *web_view,
   view->load_failed = TRUE;
   ephy_web_view_set_link_message (view, NULL);
 
-  /* Native CEF load failures arrive as GIO errors. Aborted navigations,
+  /* Native Brave load failures arrive as GIO errors. Aborted navigations,
    * downloads and media handling are resolved by Chromium before this signal;
    * foreign WebKit error domains cannot describe these requests. */
   if (view->address && g_str_has_prefix (view->address, "file:"))
@@ -2094,7 +2045,6 @@ load_failed_with_tls_error_cb (EphyEngineView        *web_view,
   g_clear_object (&view->certificate);
   g_clear_pointer (&view->tls_error_failing_uri, g_free);
 
-  ephy_web_view_register_message_handler (view, EPHY_WEB_VIEW_TLS_ERROR_PAGE_MESSAGE_HANDLER, EPHY_WEB_VIEW_REGISTER_MESSAGE_HANDLER_FOR_NEXT_LOAD);
 
   view->certificate = g_object_ref (certificate);
   view->tls_errors = errors;
@@ -2950,7 +2900,7 @@ ephy_web_view_save (EphyWebView *view,
   file = g_file_new_for_uri (uri);
 
   if (g_str_has_suffix (uri, ".mhtml"))
-    ephy_engine_web_view_save_to_file (EPHY_ENGINE_VIEW (view), file, WEBKIT_SAVE_MODE_MHTML,
+    ephy_engine_web_view_save_to_file (EPHY_ENGINE_VIEW (view), file, EPHY_ENGINE_SAVE_MODE_MHTML,
                                   NULL, NULL, NULL);
   else
     g_file_replace_async (file, NULL, FALSE,
@@ -3126,7 +3076,7 @@ ephy_web_view_toggle_reader_mode (EphyWebView *view,
   view->entering_reader_mode = TRUE;
   g_object_notify_by_pspec (G_OBJECT (web_view), obj_properties[PROP_ENTERING_READER_MODE]);
 
-  /* CEF cannot evaluate the source document while waiting for its replacement. */
+  /* Brave cannot evaluate the source document while waiting for its replacement. */
   ephy_reader_handler_get_html (web_view, view->cancellable,
                                 (GAsyncReadyCallback)reader_html_prepared_cb,
                                 g_object_ref (ephy_engine_web_view_get_main_resource (web_view)));
@@ -3173,10 +3123,6 @@ static void
 ephy_web_view_finalize (GObject *object)
 {
   EphyWebView *view = EPHY_WEB_VIEW (object);
-  WebKitUserContentManager *ucm = ephy_engine_web_view_get_user_content_manager (EPHY_ENGINE_VIEW (view));
-
-  ephy_embed_prefs_unregister_ucm (ucm);
-  ephy_embed_shell_unregister_ucm (ephy_embed_shell_get_default (), ucm);
 
   g_free (view->address);
   g_free (view->display_address);
@@ -3197,15 +3143,12 @@ ephy_web_view_constructed (GObject *object)
 {
   EphyWebView *web_view = EPHY_WEB_VIEW (object);
   EphyEmbedShell *shell = ephy_embed_shell_get_default ();
-  WebKitUserContentManager *ucm = ephy_engine_web_view_get_user_content_manager (EPHY_ENGINE_VIEW (web_view));
   g_auto (GStrv) cors_allowlist = NULL;
 
   G_OBJECT_CLASS (ephy_web_view_parent_class)->constructed (object);
 
   ephy_permissions_manager_prepare_session (ephy_embed_shell_get_permissions_manager (shell));
 
-  ephy_embed_shell_register_ucm (shell, ucm);
-  ephy_embed_prefs_register_ucm (ucm);
 
   g_signal_emit_by_name (ephy_embed_shell_get_default (), "web-view-created", web_view);
 
@@ -3316,9 +3259,6 @@ ephy_web_view_init (EphyWebView *web_view)
   gtk_gesture_single_set_button (GTK_GESTURE_SINGLE (gesture), 0);
   g_signal_connect (gesture, "pressed", G_CALLBACK (button_pressed_cb), web_view);
   gtk_widget_add_controller (GTK_WIDGET (web_view), GTK_EVENT_CONTROLLER (gesture));
-  g_signal_connect_object (ephy_embed_shell_get_default (), "autofill",
-                           G_CALLBACK (ephy_embed_autofill_signal_received_cb),
-                           web_view, G_CONNECT_DEFAULT);
 }
 
 static void
@@ -3547,11 +3487,9 @@ GtkWidget *
 ephy_web_view_new (void)
 {
   EphyEmbedShell *shell = ephy_embed_shell_get_default ();
-  g_autoptr (WebKitUserContentManager) ucm = webkit_user_content_manager_new ();
 
   return g_object_new (EPHY_TYPE_WEB_VIEW,
                        "network-session", ephy_embed_shell_get_network_session (shell),
-                       "user-content-manager", ucm,
                        "settings", ephy_embed_prefs_get_settings (),
                        "is-controlled-by-automation", ephy_embed_shell_get_mode (shell) == EPHY_EMBED_SHELL_MODE_AUTOMATION,
                        NULL);
@@ -3560,11 +3498,9 @@ ephy_web_view_new (void)
 GtkWidget *
 ephy_web_view_new_with_related_view (EphyEngineView *related_view)
 {
-  g_autoptr (WebKitUserContentManager) ucm = webkit_user_content_manager_new ();
 
   return g_object_new (EPHY_TYPE_WEB_VIEW,
                        "related-view", related_view,
-                       "user-content-manager", ucm,
                        "settings", ephy_embed_prefs_get_settings (),
                        NULL);
 }

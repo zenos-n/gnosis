@@ -25,10 +25,9 @@ gboolean ephy_engine_client_certificate_cancel(EphyEngineClientCertificate *);
 G_END_DECLS
 
 #ifdef __cplusplus
-#include "include/cef_x509_certificate.h"
 #include <functional>
 #include <vector>
 EphyEngineClientCertificate *ephy_engine_client_certificate_new(const char *host, int port, bool proxy,
-  const std::vector<CefRefPtr<CefX509Certificate>> &certificates, EphyEngineSession *,
-  std::function<bool(CefRefPtr<CefX509Certificate>)> reply);
+  const std::vector<GTlsCertificate *> &certificates, EphyEngineSession *,
+  std::function<bool(GTlsCertificate *)> reply);
 #endif

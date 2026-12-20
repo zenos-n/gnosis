@@ -161,7 +161,7 @@ sync_encoding_against_embed (EphyEncodingDialog *dialog)
 
 static void
 embed_net_stop_cb (EphyWebView        *view,
-                   WebKitLoadEvent     load_event,
+                   EphyEngineLoadEvent     load_event,
                    EphyEncodingDialog *dialog)
 {
   if (!ephy_web_view_is_loading (view))

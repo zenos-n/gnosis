@@ -72,9 +72,9 @@ typedef enum {
 } EphyNavigationHistoryDirection;
 
 typedef enum {
-  WEBKIT_HISTORY_BACKWARD,
-  WEBKIT_HISTORY_FORWARD
-} WebKitHistoryType;
+  EPHY_ENGINE_HISTORY_BACKWARD,
+  EPHY_ENGINE_HISTORY_FORWARD
+} EphyEngineHistoryType;
 
 #define MAX_LABEL_LENGTH 48
 #define HISTORY_ITEM_DATA_KEY "history-item-data-key"
@@ -118,13 +118,13 @@ history_row_leave_cb (GtkEventController *controller,
 
 static GList *
 construct_webkit_history_list (EphyEngineView     *web_view,
-                               WebKitHistoryType  hist_type,
+                               EphyEngineHistoryType  hist_type,
                                int                limit)
 {
   EphyEngineHistory *back_forward_list;
 
   back_forward_list = ephy_engine_web_view_get_back_forward_list (web_view);
-  return hist_type == WEBKIT_HISTORY_FORWARD ?
+  return hist_type == EPHY_ENGINE_HISTORY_FORWARD ?
          g_list_reverse (ephy_engine_back_forward_list_get_forward_list_with_limit (back_forward_list, limit)) :
          ephy_engine_back_forward_list_get_back_list_with_limit (back_forward_list, limit);
 }
@@ -302,10 +302,10 @@ build_history_menu (EphyActionBar                  *action_bar,
 
   if (direction == EPHY_NAVIGATION_HISTORY_DIRECTION_BACK)
     list = construct_webkit_history_list (web_view,
-                                          WEBKIT_HISTORY_BACKWARD, 10);
+                                          EPHY_ENGINE_HISTORY_BACKWARD, 10);
   else
     list = construct_webkit_history_list (web_view,
-                                          WEBKIT_HISTORY_FORWARD, 10);
+                                          EPHY_ENGINE_HISTORY_FORWARD, 10);
 
   popover = gtk_popover_new ();
   gtk_popover_set_has_arrow (GTK_POPOVER (popover), FALSE);

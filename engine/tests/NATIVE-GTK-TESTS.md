@@ -27,7 +27,8 @@ they operate its actual GTK widgets and native browser backend. Use a disposable
 `--profile` and `GSETTINGS_BACKEND=memory`; never preload into a human profile.
 
 `bookmarks-gtk-test.py` uses a private bus/Xvfb display and disposable profile to
-exercise the actual sidebar with fixture bookmarks. Compile
+verify that the hidden sidebar is built only on first open, then exercise it
+with fixture bookmarks. Compile
 `bookmarks-gtk-probe.cpp` with the normal preload flags, `-Isrc/bookmarks`, and
 `gtk4 libadwaita-1 json-glib-1.0` cflags. Run with `--gnosis "$GNOSIS" --probe
 "$PROBE" --xvfb "$XVFB"`; optional `--capture-tool /path/to/import` records
@@ -73,7 +74,6 @@ Compile the probe with the usual preload flags, `-Iengine/brave`, and the
 Run `python3 engine/tests/keyboard-layout-gtk-test.py --gnosis "$GNOSIS" \
 --probe "$PROBE" --mutter "$MUTTER"`. This uses a separate temporary runtime,
 profile and XDG directories; no physical monitor, desktop layout or focus changes.
-They are deliberately separate from the old CEF view tests.
 
 `native-touch-gtk-probe.cpp` needs a real GNOME/Mutter desktop. Compile it like
 the other C++ GTK probes, then run `native-touch-gtk-test.py --gnosis "$GNOSIS"
@@ -234,8 +234,8 @@ and use an actual passkey registered for the test RP.
 
 The private-profile probe adds `--incognito-mode`; it verifies that the owned
 Brave profile disappears after the browser and background filesystem workers
-exit. The legacy-session C probe also accepts incognito with
-`GNOSIS_EXPECT_LEGACY_EPHEMERAL=1` and verifies lazy WebKit session creation.
+exit. The startup probe checks that the retired browser libraries are absent
+from the GTK process.
 
 The adblock-settings probe waits for the official extension's first-install
 reload, configures only local fixture filters, and changes real GSettings.
@@ -401,9 +401,17 @@ change without committing asynchronous descriptions fails the static image.
 
 `native-startup-a11y-gtk-test.py` uses a refused private AT-SPI socket, a private
 D-Bus/display and temporary HOME/XDG directories. Compile
-`native-startup-a11y-gtk-probe.cpp` as a shared library with GTK4 flags, then pass
-`--browser`, `--probe` and `--log`. Production builds must paint a usable window
-within 400 ms and keep the main loop responsive despite the accessibility error.
+`native-startup-a11y-gtk-probe.cpp` with GTK4 cflags and
+`-shared -fPIC -nodefaultlibs -fno-rtti -fno-exceptions -Wl,-z,lazy` so the
+launcher does not load GTK a second time. Pass `--browser`, `--probe` and `--log`.
+The probe measures from process launch through first paint and editing the
+visible location entry. Both must take under 400 ms. It also checks main loop
+responsiveness during engine startup despite the accessibility error.
+Pass `--mutter /path/to/mutter --new-tab` to exercise the default Wayland
+renderer and normal launch without a URL. Check the paint and repaint renderer
+names and that the typed address survives the transition. Use `--renderer cairo`
+as a control for an explicit renderer override. Each run uses a fresh process
+and profile. Filesystem caches are shared with other processes.
 Use `--expect-abort` against the previous release as the negative control;
 `--fatal-criticals --expect-abort` verifies explicit GLib diagnostics still abort.
 Developer builds retain their fatal-critical policy. Accessibility is not disabled.

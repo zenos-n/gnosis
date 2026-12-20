@@ -91,8 +91,6 @@ struct _EphyFirefoxSyncDialog {
   GtkWidget *sync_device_name_cancel_button;
 
   EphyEngineView *fxa_web_view;
-  WebKitUserContentManager *fxa_manager;
-  WebKitUserScript *fxa_script;
 
   /* OAuth sign-in state (ephemeral, discarded after sign-in). */
   SyncCryptoPKCEChallenge *pkce_challenge;
@@ -597,8 +595,8 @@ out_cleanup:
  * Ref: FxAccountsWebChannel.sys.mjs _promiseMessage().
  */
 static void
-sync_message_from_fxa_content_cb (WebKitUserContentManager *manager,
-                                  JSCValue                 *value,
+sync_message_from_fxa_content_cb (EphyEngineView           *view,
+                                  JsonNode                 *value,
                                   EphyFirefoxSyncDialog    *sync_dialog)
 {
   JsonObject *data = NULL;
@@ -609,7 +607,7 @@ sync_message_from_fxa_content_cb (WebKitUserContentManager *manager,
   char *error_msg = NULL;
   gboolean is_error = FALSE;
 
-  message = jsc_value_to_string (value);
+  message = json_to_string (value, FALSE);
   if (!message) {
     g_warning ("Failed to get JavaScript result as string");
     is_error = TRUE;
@@ -764,28 +762,6 @@ out:
   }
 }
 
-static void
-sync_open_webmail_clicked_cb (WebKitUserContentManager *manager,
-                              JSCValue                 *value)
-{
-  EphyShell *shell;
-  EphyEmbed *embed;
-  GtkWindow *window;
-  char *url;
-
-  url = jsc_value_to_string (value);
-  if (url) {
-    /* Open a new tab to the webmail URL. */
-    shell = ephy_shell_get_default ();
-    window = gtk_application_get_active_window (GTK_APPLICATION (shell));
-    embed = ephy_shell_new_tab (shell, EPHY_WINDOW (window),
-                                NULL, EPHY_NEW_TAB_JUMP);
-    ephy_web_view_load_url (ephy_embed_get_web_view (embed), url);
-
-    g_free (url);
-  }
-}
-
 /* Fastly bot detection workaround.
  *
  * Fastly's challenge page on accounts.firefox.com fingerprints the
@@ -822,18 +798,18 @@ fastly_resource_response_cb (EphyEngineView     *web_view,
 
 static void
 fxa_web_view_load_changed_cb (EphyEngineView   *web_view,
-                              WebKitLoadEvent  load_event,
+                              EphyEngineLoadEvent  load_event,
                               gpointer         user_data)
 {
   EphyFirefoxSyncDialog *sync_dialog = EPHY_FIREFOX_SYNC_DIALOG (user_data);
 
-  if (load_event == WEBKIT_LOAD_COMMITTED)
+  if (load_event == EPHY_ENGINE_LOAD_COMMITTED)
     gtk_widget_set_visible (sync_dialog->sync_firefox_iframe_label, FALSE);
 }
 
 static gboolean
 fxa_web_view_load_failed_cb (EphyEngineView   *web_view,
-                             WebKitLoadEvent  load_event,
+                             EphyEngineLoadEvent  load_event,
                              char            *failing_uri,
                              GError          *error,
                              gpointer         user_data)
@@ -846,16 +822,6 @@ static void
 sync_teardown_firefox_iframe (EphyFirefoxSyncDialog *sync_dialog)
 {
   if (sync_dialog->fxa_web_view) {
-    if (sync_dialog->fxa_manager) {
-      webkit_user_content_manager_unregister_script_message_handler (sync_dialog->fxa_manager,
-                                                                     "toChromeMessageHandler",
-                                                                     NULL);
-      webkit_user_content_manager_unregister_script_message_handler (sync_dialog->fxa_manager,
-                                                                     "openWebmailClickHandler",
-                                                                     NULL);
-      g_clear_object (&sync_dialog->fxa_manager);
-    }
-    g_clear_pointer (&sync_dialog->fxa_script, webkit_user_script_unref);
 
     gtk_box_remove (GTK_BOX (sync_dialog->sync_firefox_iframe_box),
                     GTK_WIDGET (sync_dialog->fxa_web_view));
@@ -873,7 +839,6 @@ sync_setup_firefox_iframe (EphyFirefoxSyncDialog *sync_dialog)
 {
   g_autoptr (EphyEngineSession) network_session = NULL;
   const char *client_id;
-  const char *script;
   g_autofree char *fxa_url = NULL;
 
   client_id = ephy_sync_utils_get_client_id ();
@@ -884,49 +849,17 @@ sync_setup_firefox_iframe (EphyFirefoxSyncDialog *sync_dialog)
   }
 
   if (!sync_dialog->fxa_web_view) {
-    script =
-      /* Handle sign-in messages from the FxA content server. */
-      "function handleToChromeMessage(event) {"
-      "  let e = JSON.stringify({type: event.type, detail: event.detail});"
-      "  window.webkit.messageHandlers.toChromeMessageHandler.postMessage(e);"
-      "};"
-      "window.addEventListener('WebChannelMessageToChrome', handleToChromeMessage);"
-      /* Handle open-webmail click event. */
-      "function handleOpenWebmailClick(event) {"
-      "  if (event.target.id == 'open-webmail' && event.target.hasAttribute('href'))"
-      "    window.webkit.messageHandlers.openWebmailClickHandler.postMessage(event.target.getAttribute('href'));"
-      "};"
-      "document.addEventListener('click', handleOpenWebmailClick);";
-
-    sync_dialog->fxa_script = webkit_user_script_new (script,
-                                                      WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
-                                                      WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START,
-                                                      NULL, NULL);
-    sync_dialog->fxa_manager = webkit_user_content_manager_new ();
-    webkit_user_content_manager_add_script (sync_dialog->fxa_manager, sync_dialog->fxa_script);
-    g_signal_connect (sync_dialog->fxa_manager,
-                      "script-message-received::toChromeMessageHandler",
-                      G_CALLBACK (sync_message_from_fxa_content_cb),
-                      sync_dialog);
-    g_signal_connect (sync_dialog->fxa_manager,
-                      "script-message-received::openWebmailClickHandler",
-                      G_CALLBACK (sync_open_webmail_clicked_cb),
-                      NULL);
-    webkit_user_content_manager_register_script_message_handler (sync_dialog->fxa_manager,
-                                                                 "toChromeMessageHandler",
-                                                                 NULL);
-    webkit_user_content_manager_register_script_message_handler (sync_dialog->fxa_manager,
-                                                                 "openWebmailClickHandler",
-                                                                 NULL);
 
     network_session = ephy_engine_session_new (TRUE);
 
 
     sync_dialog->fxa_web_view = EPHY_ENGINE_VIEW (g_object_new (EPHY_TYPE_ENGINE_VIEW,
-                                                               "user-content-manager", sync_dialog->fxa_manager,
                                                                "settings", ephy_embed_prefs_get_settings (),
                                                                "network-session", network_session,
                                                                NULL));
+    ephy_engine_web_view_register_page_message_handler (sync_dialog->fxa_web_view, "fxa");
+    g_signal_connect_object (sync_dialog->fxa_web_view, "page-message::fxa",
+                             G_CALLBACK (sync_message_from_fxa_content_cb), sync_dialog, 0);
     gtk_widget_set_overflow (GTK_WIDGET (sync_dialog->fxa_web_view), GTK_OVERFLOW_HIDDEN);
     gtk_widget_add_css_class (GTK_WIDGET (sync_dialog->fxa_web_view), "card");
     gtk_widget_set_vexpand (GTK_WIDGET (sync_dialog->fxa_web_view), TRUE);

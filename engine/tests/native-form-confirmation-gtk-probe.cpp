@@ -61,7 +61,11 @@ static void navigate(const char* path) {
 static void arm(std::function<void()> next) {
   page->command("Input.dispatchMouseEvent", "{\"type\":\"mousePressed\",\"button\":\"left\",\"buttons\":1,\"x\":25,\"y\":25,\"clickCount\":1}");
   page->command("Input.dispatchMouseEvent", "{\"type\":\"mouseReleased\",\"button\":\"left\",\"buttons\":0,\"x\":25,\"y\":25,\"clickCount\":1}");
-  evaluate("window.closeChecks=0;window.onbeforeunload=e=>{window.closeChecks++;e.preventDefault();e.returnValue='';};true", [next](JsonObject*) { next(); });
+  evaluate("window.closeChecks=0;window.onbeforeunload=e=>{window.closeChecks++;e.preventDefault();e.returnValue='';};navigator.userActivation.hasBeenActive",
+    [next](JsonObject* result) {
+      if (!json_object_get_boolean_member(result, "value")) fail("mouse input did not activate the document");
+      next();
+    });
 }
 static void respond(AdwDialog* dialog, const char* text) {
   g_set_weak_pointer(&answered, dialog);
@@ -91,6 +95,7 @@ static void new_tab() {
   page->navigate(std::string(base) + "/fixture");
 }
 static gboolean tick(gpointer) {
+  if (!page) return G_SOURCE_REMOVE; // Application shutdown released the last window.
   gint64 now = g_get_monotonic_time();
   heartbeat_max = std::max(heartbeat_max, now - last_tick);
   last_tick = now;
@@ -117,7 +122,9 @@ static gboolean tick(gpointer) {
     action_time = now;
     return G_SOURCE_CONTINUE;
   }
-  if (busy || (dialog && dialog == answered) || page->session.empty()) return G_SOURCE_CONTINUE;
+  // fixtureReady is set while the document is still parsing. Wait until
+  // loading finishes so the toolbar action really reloads the document.
+  if (busy || page->loading || (dialog && dialog == answered) || page->session.empty()) return G_SOURCE_CONTINUE;
   switch (stage) {
     case 0:
       when("window.fixtureReady===true", [] {

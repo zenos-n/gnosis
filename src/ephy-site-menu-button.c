@@ -22,7 +22,7 @@
 
 #include "ephy-site-menu-button.h"
 
-#include <webkit/webkit.h>
+#include <gtk/gtk.h>
 
 #include "ephy-bookmarks-manager.h"
 #include "ephy-debug.h"
